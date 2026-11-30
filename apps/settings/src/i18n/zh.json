@@ -222,5 +222,10 @@
   "cornersMusic": "控制中心中的音乐",
   "cornersUsage": "控制中心中的 AI 用量限制",
   "cornersShortcuts": "键盘快捷键",
-  "cornersShortcutsHint": "Ctrl+Alt+C 打开控制中心，Ctrl+Alt+D 打开日历。"
+  "cornersShortcutsHint": "Ctrl+Alt+C 打开控制中心，Ctrl+Alt+D 打开日历。",
+  "cornersPanelSize": "面板尺寸",
+  "cornersPanelSmall": "小",
+  "cornersPanelMedium": "中",
+  "cornersPanelLarge": "大",
+  "cornersHidingHint": "胶囊会按照程序坞的隐藏设置隐藏和显示。"
 }

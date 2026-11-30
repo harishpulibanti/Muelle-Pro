@@ -222,5 +222,10 @@
   "cornersMusic": "Musique dans le centre de contrôle",
   "cornersUsage": "Limites d'utilisation de l'IA dans le centre de contrôle",
   "cornersShortcuts": "Raccourcis clavier",
-  "cornersShortcutsHint": "Ctrl+Alt+C ouvre le centre de contrôle, Ctrl+Alt+D le calendrier."
+  "cornersShortcutsHint": "Ctrl+Alt+C ouvre le centre de contrôle, Ctrl+Alt+D le calendrier.",
+  "cornersPanelSize": "Échelle des panneaux",
+  "cornersPanelSmall": "Petite",
+  "cornersPanelMedium": "Moyenne",
+  "cornersPanelLarge": "Grande",
+  "cornersHidingHint": "Les pilules se masquent et s'affichent selon le réglage de masquage du dock."
 }

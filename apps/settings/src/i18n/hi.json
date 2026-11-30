@@ -222,5 +222,10 @@
   "cornersMusic": "कंट्रोल सेंटर में संगीत",
   "cornersUsage": "कंट्रोल सेंटर में AI उपयोग सीमाएँ",
   "cornersShortcuts": "कीबोर्ड शॉर्टकट",
-  "cornersShortcutsHint": "Ctrl+Alt+C कंट्रोल सेंटर और Ctrl+Alt+D कैलेंडर खोलता है।"
+  "cornersShortcutsHint": "Ctrl+Alt+C कंट्रोल सेंटर और Ctrl+Alt+D कैलेंडर खोलता है।",
+  "cornersPanelSize": "पैनल का पैमाना",
+  "cornersPanelSmall": "छोटा",
+  "cornersPanelMedium": "मध्यम",
+  "cornersPanelLarge": "बड़ा",
+  "cornersHidingHint": "पिल डॉक की छिपने वाली सेटिंग के साथ छिपते और दिखते हैं।"
 }

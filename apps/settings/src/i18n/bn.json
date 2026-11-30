@@ -222,5 +222,10 @@
   "cornersMusic": "কন্ট্রোল সেন্টারে গান",
   "cornersUsage": "কন্ট্রোল সেন্টারে AI ব্যবহারের সীমা",
   "cornersShortcuts": "কীবোর্ড শর্টকাট",
-  "cornersShortcutsHint": "Ctrl+Alt+C কন্ট্রোল সেন্টার এবং Ctrl+Alt+D ক্যালেন্ডার খোলে।"
+  "cornersShortcutsHint": "Ctrl+Alt+C কন্ট্রোল সেন্টার এবং Ctrl+Alt+D ক্যালেন্ডার খোলে।",
+  "cornersPanelSize": "প্যানেলের মাপ",
+  "cornersPanelSmall": "ছোট",
+  "cornersPanelMedium": "মাঝারি",
+  "cornersPanelLarge": "বড়",
+  "cornersHidingHint": "ডকের লুকানোর সেটিং অনুযায়ী পিলগুলো লুকায় ও দেখায়।"
 }

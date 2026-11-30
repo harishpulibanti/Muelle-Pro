@@ -331,6 +331,8 @@ impl App {
             shortcuts: self.config.corner_shortcuts,
             music: self.config.menu_bar_music,
             usage: self.config.ai_usage,
+            auto_hide: self.config.hides_automatically(),
+            panel_size: self.config.corner_panel_size.factor(),
         };
         if self.corners.is_none() {
             self.corners = crate::corners::Corners::new(&self.gfx, options)

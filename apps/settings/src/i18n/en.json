@@ -222,5 +222,10 @@
   "cornersMusic": "Music in the control center",
   "cornersUsage": "AI usage limits in the control center",
   "cornersShortcuts": "Keyboard shortcuts",
-  "cornersShortcutsHint": "Ctrl+Alt+C opens the control center, Ctrl+Alt+D the calendar."
+  "cornersShortcutsHint": "Ctrl+Alt+C opens the control center, Ctrl+Alt+D the calendar.",
+  "cornersPanelSize": "Panel size",
+  "cornersPanelSmall": "Small",
+  "cornersPanelMedium": "Medium",
+  "cornersPanelLarge": "Large",
+  "cornersHidingHint": "The pills hide and show with the dock's own hiding setting."
 }

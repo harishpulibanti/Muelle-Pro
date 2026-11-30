@@ -7,6 +7,7 @@ import {
   type Config,
   type DockPosition,
   type DockDensity,
+  type CornerPanelSize,
   type DockAutoHideSpeed,
   type DockHidingMode,
   type GenieSpeed,
@@ -706,6 +707,18 @@ export function App() {
                     label={t.cornersUsage}
                     checked={config.aiUsage}
                     onChange={(aiUsage) => update({ aiUsage })}
+                  />
+                </Row>
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersPanelSize} hint={t.cornersHidingHint}>
+                  <Segmented<CornerPanelSize>
+                    label={t.cornersPanelSize}
+                    value={config.cornerPanelSize ?? "large"}
+                    options={[
+                      { value: "small", label: t.cornersPanelSmall },
+                      { value: "medium", label: t.cornersPanelMedium },
+                      { value: "large", label: t.cornersPanelLarge },
+                    ]}
+                    onChange={(cornerPanelSize) => update({ cornerPanelSize })}
                   />
                 </Row>
                 <Row icon={<SettingIcon name="menu" />} label={t.cornersShortcuts} hint={t.cornersShortcutsHint}>

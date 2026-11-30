@@ -131,6 +131,8 @@ pub struct Config {
     /// Muelle Pro: Ctrl+Alt+C opens the control center and Ctrl+Alt+D the
     /// calendar. On by default.
     pub corner_shortcuts: bool,
+    /// Muelle Pro: the size of the control center, calendar and tray panels.
+    pub corner_panel_size: CornerPanelSize,
     /// Opt-in peripheral monitoring. Off means no accessory reader or queries.
     pub accessory_battery: bool,
     /// Weather card; enabled by default.
@@ -255,6 +257,29 @@ impl DockDensity {
             Self::Compact => (8.0, 6.0),
             Self::Normal => (12.0, 9.0),
             Self::Spacious => (16.0, 12.0),
+        }
+    }
+}
+
+/// Muelle Pro: how large the corners' panels are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CornerPanelSize {
+    Small,
+    Medium,
+    #[default]
+    #[serde(other)]
+    Large,
+}
+
+impl CornerPanelSize {
+    /// The panels' size relative to the large one.
+    #[must_use]
+    pub const fn factor(self) -> f32 {
+        match self {
+            Self::Small => 0.78,
+            Self::Medium => 0.89,
+            Self::Large => 1.0,
         }
     }
 }
@@ -555,6 +580,7 @@ impl Default for Config {
             corner_calendar: true,
             corner_tray: true,
             corner_shortcuts: true,
+            corner_panel_size: CornerPanelSize::Large,
             menu_bar_clock_target: None,
             accessory_battery: false,
             weather: true,

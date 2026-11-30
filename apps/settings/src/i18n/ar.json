@@ -222,5 +222,10 @@
   "cornersMusic": "الموسيقى في مركز التحكم",
   "cornersUsage": "حدود استخدام الذكاء الاصطناعي في مركز التحكم",
   "cornersShortcuts": "اختصارات لوحة المفاتيح",
-  "cornersShortcutsHint": "Ctrl+Alt+C يفتح مركز التحكم وCtrl+Alt+D يفتح التقويم."
+  "cornersShortcutsHint": "Ctrl+Alt+C يفتح مركز التحكم وCtrl+Alt+D يفتح التقويم.",
+  "cornersPanelSize": "مقاس اللوحات",
+  "cornersPanelSmall": "صغير",
+  "cornersPanelMedium": "متوسط",
+  "cornersPanelLarge": "كبير",
+  "cornersHidingHint": "تختفي الكبسولات وتظهر حسب إعداد إخفاء شريط الإرساء."
 }

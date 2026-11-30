@@ -82,6 +82,12 @@ const HOTKEY_CALENDAR: i32 = 2;
 const CLOCK_TIMER: usize = 1;
 const OUTSIDE_TIMER: usize = 2;
 const OUTSIDE_MS: u32 = 60;
+/// While the pills hide automatically: how often the pointer is checked,
+/// how long they stay after it leaves, and how long they take to slide.
+const EDGE_TIMER: usize = 3;
+const EDGE_MS: u32 = 80;
+const LINGER: Duration = Duration::from_millis(600);
+const SLIDE_MS: i64 = 180;
 
 // Logical pixels, multiplied by the display scale.
 const PILL_HEIGHT: f32 = 48.0;
@@ -163,6 +169,8 @@ enum Hit {
     Month(i32),
     Slider(Slider),
     TrayIcon(u64),
+    /// Windows' setting for which icons show on the taskbar.
+    TrayIcons,
     Media(MediaButton),
 }
 
@@ -173,7 +181,7 @@ enum MediaButton {
 }
 
 /// What the user chose to show (Settings → Corners).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     /// The bottom-left pill and its calendar panel.
     pub calendar: bool,
@@ -185,6 +193,11 @@ pub struct Options {
     pub music: bool,
     /// AI plans' usage limits, in the control center.
     pub usage: bool,
+    /// Hidden until the pointer rests at the bottom edge under them, as
+    /// the dock when it hides automatically.
+    pub auto_hide: bool,
+    /// The panels' size relative to the large one.
+    pub panel_size: f32,
 }
 
 impl Default for Options {
@@ -195,8 +208,26 @@ impl Default for Options {
             shortcuts: true,
             music: true,
             usage: true,
+            auto_hide: true,
+            panel_size: 1.0,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+/// One side's pills while they hide automatically.
+#[derive(Clone, Copy, Debug, Default)]
+struct Reveal {
+    shown: bool,
+    /// The pointer left: hide then.
+    leave_at: Option<Instant>,
+    /// Slid out: hide the windows then.
+    gone_at: Option<Instant>,
 }
 
 /// A window with nothing of its own: what it shows is `root`.
@@ -312,6 +343,36 @@ impl Surface {
         Ok(())
     }
 
+    /// Shows the window again where it last was.
+    fn show(&mut self) -> Result<()> {
+        if !self.shown {
+            self.place(self.rect)?;
+        }
+        Ok(())
+    }
+
+    /// Slides the content from `from` to `to` pixels below its place.
+    fn slide(&self, gfx: &Gfx, from: f32, to: f32) -> Result<()> {
+        let c = &gfx.compositor;
+        let slide = c.CreateVector3KeyFrameAnimation()?;
+        slide.InsertKeyFrame(0.0, windows_numerics::Vector3::new(0.0, from, 0.0))?;
+        slide.InsertKeyFrame(1.0, windows_numerics::Vector3::new(0.0, to, 0.0))?;
+        slide.SetDuration(windows::Foundation::TimeSpan {
+            Duration: SLIDE_MS * 10_000,
+        })?;
+        self.root
+            .StartAnimation(windows::core::h!("Offset"), &slide)?;
+        Ok(())
+    }
+
+    /// Back in place at once.
+    fn settle(&self) -> Result<()> {
+        self.root.StopAnimation(windows::core::h!("Offset"))?;
+        self.root
+            .SetOffset(windows_numerics::Vector3::new(0.0, 0.0, 0.0))?;
+        Ok(())
+    }
+
     fn hide(&mut self) {
         if self.shown {
             // SAFETY: Our window.
@@ -422,6 +483,7 @@ pub struct Corners {
     drawn_minute: Option<u32>,
     visible: bool,
     options: Options,
+    reveal: [Reveal; 2],
     media: Option<crate::media::Watch>,
     usage: Option<crate::usage::Monitor>,
     hotkeys: bool,
@@ -478,7 +540,10 @@ impl Corners {
                 shortcuts: false,
                 music: false,
                 usage: false,
+                auto_hide: false,
+                panel_size: 1.0,
             },
+            reveal: [Reveal::default(); 2],
             media: None,
             usage: None,
             hotkeys: false,
@@ -529,11 +594,31 @@ impl Corners {
         if before != options {
             self.close_panel();
         }
+        // SAFETY: The left pill's window owns this timer.
+        unsafe {
+            if options.auto_hide {
+                SetTimer(Some(owner), EDGE_TIMER, EDGE_MS, None);
+            } else {
+                let _ = KillTimer(Some(owner), EDGE_TIMER);
+            }
+        }
+        if !options.auto_hide {
+            self.reveal = [Reveal::default(); 2];
+        }
         self.draw_pills(gfx)
     }
 
     fn px(&self, value: f32) -> i32 {
         (value * self.scale).round() as i32
+    }
+
+    /// The panels' scale: the display's, times the chosen panel size.
+    fn panel_scale(&self) -> f32 {
+        self.scale * self.options.panel_size
+    }
+
+    fn panel_px(&self, value: f32) -> i32 {
+        (value * self.panel_scale()).round() as i32
     }
 
     fn palette(&self) -> Palette {
@@ -554,6 +639,7 @@ impl Corners {
             self.draw_pills(gfx)
         } else {
             self.close_panel();
+            self.reveal = [Reveal::default(); 2];
             self.left.hide();
             self.tray_button.hide();
             self.right.hide();
@@ -654,13 +740,8 @@ impl Corners {
                 0.75,
             )?;
         }
-        if self.options.calendar {
-            self.left.place(rect)?;
-        } else {
-            self.left.hide();
-            // Still where the calendar would open from, for the shortcut.
-            self.left.rect = rect;
-        }
+        // Also where the calendar opens from when the pill is off.
+        self.left.rect = rect;
 
         // Right: focus timer, Wi-Fi, volume, battery.
         let battery = system::battery();
@@ -772,7 +853,7 @@ impl Corners {
                 )?;
             }
         }
-        self.right.place(right_rect)?;
+        self.right.rect = right_rect;
 
         // The tray button, left of the status pill.
         let side = self.px(height);
@@ -792,10 +873,145 @@ impl Corners {
             };
             canvas.glyph(chevron, height / 2.0, height / 2.0, 0.9, palette.ink, 1.0)?;
         }
-        if self.options.tray {
-            self.tray_button.place(tray_rect)?;
-        } else {
-            self.tray_button.hide();
+        self.tray_button.rect = tray_rect;
+        self.apply_pills()
+    }
+
+    /// Whether a side's pills show now.
+    fn side_shown(&self, side: Side) -> bool {
+        let open = self.panel.as_ref().map(|panel| panel.kind);
+        let panel_here = match side {
+            Side::Left => open == Some(Kind::Calendar),
+            Side::Right => matches!(open, Some(Kind::Control | Kind::Tray)),
+        };
+        self.visible && (!self.options.auto_hide || self.reveal[side as usize].shown || panel_here)
+    }
+
+    /// Shows or hides each pill's window to match the choices and hiding.
+    fn apply_pills(&mut self) -> Result<()> {
+        let left = self.options.calendar && self.side_shown(Side::Left);
+        let right = self.side_shown(Side::Right);
+        for (surface, shown) in [
+            (&mut self.left, left),
+            (&mut self.right, right),
+            (&mut self.tray_button, right && self.options.tray),
+        ] {
+            if shown {
+                if !self.options.auto_hide {
+                    surface.settle()?;
+                }
+                surface.place(surface.rect)?;
+            } else if !self.options.auto_hide
+                || self.reveal.iter().all(|side| side.gone_at.is_none())
+            {
+                surface.hide();
+            }
+        }
+        Ok(())
+    }
+
+    fn side_surfaces(&mut self, side: Side) -> Vec<&mut Surface> {
+        match side {
+            Side::Left if self.options.calendar => vec![&mut self.left],
+            Side::Left => Vec::new(),
+            Side::Right if self.options.tray => vec![&mut self.right, &mut self.tray_button],
+            Side::Right => vec![&mut self.right],
+        }
+    }
+
+    /// The pointer reached a side: its pills slide up.
+    fn reveal_side(&mut self, gfx: &Gfx, side: Side) -> Result<()> {
+        let state = &mut self.reveal[side as usize];
+        state.leave_at = None;
+        if state.shown {
+            return Ok(());
+        }
+        state.shown = true;
+        state.gone_at = None;
+        let drop = (self.px(PILL_HEIGHT + BOTTOM_GAP)) as f32;
+        for surface in self.side_surfaces(side) {
+            surface.show()?;
+            surface.slide(gfx, drop, 0.0)?;
+        }
+        Ok(())
+    }
+
+    /// The pointer left a side a while ago: its pills slide down.
+    fn conceal_side(&mut self, gfx: &Gfx, side: Side) -> Result<()> {
+        let state = &mut self.reveal[side as usize];
+        state.shown = false;
+        state.leave_at = None;
+        state.gone_at = Some(Instant::now() + Duration::from_millis(SLIDE_MS as u64 + 40));
+        let drop = (self.px(PILL_HEIGHT + BOTTOM_GAP)) as f32;
+        for surface in self.side_surfaces(side) {
+            surface.slide(gfx, 0.0, drop)?;
+        }
+        Ok(())
+    }
+
+    /// While the pills hide automatically: shows a side when the pointer
+    /// rests at the bottom edge under it, and hides it a moment after the
+    /// pointer leaves it (unless its panel is open).
+    fn poll_edges(&mut self, gfx: &Gfx) -> Result<()> {
+        if !self.options.auto_hide || !self.visible {
+            return Ok(());
+        }
+        let mut cursor = POINT::default();
+        // SAFETY: Reads the cursor position into a local.
+        unsafe {
+            let _ = GetCursorPos(&mut cursor);
+        }
+        let now = Instant::now();
+        let reach = self.px(24.0);
+        let at_edge = cursor.y >= self.screen.bottom - self.px(3.0)
+            && cursor.y <= self.screen.bottom
+            && cursor.x >= self.screen.left
+            && cursor.x < self.screen.right;
+        for side in [Side::Left, Side::Right] {
+            let (start, end) = match side {
+                Side::Left => (self.screen.left, self.left.rect.right + reach),
+                Side::Right => {
+                    let first = if self.options.tray {
+                        self.tray_button.rect.left
+                    } else {
+                        self.right.rect.left
+                    };
+                    (first - reach, self.screen.right)
+                }
+            };
+            if side == Side::Left && !self.options.calendar {
+                continue;
+            }
+            let in_span = cursor.x >= start && cursor.x < end;
+            let over = in_span && cursor.y >= self.left.rect.top - reach;
+            let open = self.panel.as_ref().map(|panel| panel.kind);
+            let panel_here = match side {
+                Side::Left => open == Some(Kind::Calendar),
+                Side::Right => matches!(open, Some(Kind::Control | Kind::Tray)),
+            };
+            let state = self.reveal[side as usize];
+            if !state.shown {
+                if at_edge && in_span {
+                    self.reveal_side(gfx, side)?;
+                }
+            } else if over || panel_here {
+                self.reveal[side as usize].leave_at = None;
+            } else {
+                let leave = *self.reveal[side as usize]
+                    .leave_at
+                    .get_or_insert(now + LINGER);
+                if now >= leave {
+                    self.conceal_side(gfx, side)?;
+                }
+            }
+            if let Some(gone) = self.reveal[side as usize].gone_at
+                && now >= gone
+            {
+                self.reveal[side as usize].gone_at = None;
+                for surface in self.side_surfaces(side) {
+                    surface.hide();
+                }
+            }
         }
         Ok(())
     }
@@ -830,6 +1046,14 @@ impl Corners {
         } else {
             if kind == Kind::Calendar {
                 self.month_offset = 0;
+            }
+            if self.options.auto_hide {
+                let side = if kind == Kind::Calendar {
+                    Side::Left
+                } else {
+                    Side::Right
+                };
+                self.reveal_side(gfx, side)?;
             }
             if kind == Kind::Control {
                 self.radios.refresh();
@@ -869,7 +1093,7 @@ impl Corners {
         // left for the shadow.
         let content = gfx.compositor.CreateContainerVisual()?;
         let height = {
-            let canvas = Canvas::new(gfx, &content, self.scale)?;
+            let canvas = Canvas::new(gfx, &content, self.panel_scale())?;
             match kind {
                 Kind::Control => self.draw_control(&canvas, &mut panel, width)?,
                 Kind::Calendar => self.draw_calendar(&canvas, &mut panel, width)?,
@@ -879,13 +1103,13 @@ impl Corners {
         let room = SHADOW_ROOM;
         let outer = (width + room * 2.0, height + room * 2.0);
         {
-            let canvas = Canvas::new(gfx, &panel.surface.root, self.scale)?;
+            let canvas = Canvas::new(gfx, &panel.surface.root, self.panel_scale())?;
             canvas.shadow(room, room, width, height, PANEL_RADIUS)?;
             let glass = self.theme().panel(
                 gfx,
                 Vector2::new(canvas.px(width), canvas.px(height)),
                 canvas.px(PANEL_RADIUS),
-                self.scale,
+                canvas.scale,
             )?;
             glass.SetOffset(windows_numerics::Vector3::new(
                 canvas.px(room),
@@ -915,8 +1139,8 @@ impl Corners {
             Kind::Calendar => self.left.rect,
             Kind::Tray => self.tray_button.rect,
         };
-        let (outer_w, outer_h) = (self.px(outer.0), self.px(outer.1));
-        let room_px = self.px(room);
+        let (outer_w, outer_h) = (self.panel_px(outer.0), self.panel_px(outer.1));
+        let room_px = self.panel_px(room);
         let bottom = anchor.top - self.px(PANEL_LIFT) + room_px;
         let left = match kind {
             Kind::Calendar => anchor.left - room_px,
@@ -1390,19 +1614,39 @@ impl Corners {
         width: f32,
     ) -> Result<f32> {
         let icons = self.tray_icons();
+        let palette = self.palette();
+        // Only the icons Windows shows on the taskbar can be reached; the
+        // rest are chosen in Windows' taskbar settings.
+        let choose = |canvas: &Canvas<'_>, panel: &mut Panel, y: f32| -> Result<f32> {
+            let area = Area::new(TRAY_PADDING, y, width - TRAY_PADDING * 2.0, 40.0);
+            canvas.rect(area.x, area.y, area.w, area.h, 14.0, palette.button)?;
+            canvas.glyph(GEAR, area.x + 20.0, area.y + 20.0, 0.85, palette.ink, 0.85)?;
+            canvas.text(
+                "Choose icons",
+                area.x + 38.0,
+                area.y + 11.0,
+                13.0,
+                true,
+                palette.ink,
+                0.9,
+            )?;
+            panel.hits.push((area, Hit::TrayIcons));
+            Ok(y + 40.0)
+        };
         if icons.is_empty() {
-            canvas.text_centered(
-                "No icons",
-                width / 2.0,
-                30.0,
+            canvas.text(
+                "No icons shown on the taskbar",
+                TRAY_PADDING + 4.0,
+                TRAY_PADDING,
                 13.0,
                 false,
-                self.palette().ink,
-                0.7,
+                palette.ink,
+                0.75,
             )?;
-            return Ok(60.0);
+            let bottom = choose(canvas, panel, TRAY_PADDING + 26.0)?;
+            return Ok(bottom + TRAY_PADDING);
         }
-        let side = (20.0 * self.scale).round() as u32;
+        let side = (20.0 * self.panel_scale()).round() as u32;
         for (index, icon) in icons.iter().enumerate() {
             let (column, row) = ((index % TRAY_COLUMNS) as f32, (index / TRAY_COLUMNS) as f32);
             let x = TRAY_PADDING + column * (TRAY_CELL + TRAY_GAP);
@@ -1422,20 +1666,32 @@ impl Corners {
             ));
         }
         let rows = icons.len().div_ceil(TRAY_COLUMNS) as f32;
-        Ok(TRAY_PADDING * 2.0 + rows * TRAY_CELL + (rows - 1.0) * TRAY_GAP)
+        let grid = TRAY_PADDING + rows * TRAY_CELL + (rows - 1.0) * TRAY_GAP;
+        let bottom = choose(canvas, panel, grid + 10.0)?;
+        Ok(bottom + TRAY_PADDING)
     }
 
     /* ------------------------------------------------------------ input */
 
     /// A message for one of the corners' windows (see `corner_proc`).
     pub fn message(&mut self, gfx: &Gfx, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Result<()> {
+        let scale = if self
+            .panel
+            .as_ref()
+            .is_some_and(|panel| panel.surface.hwnd == hwnd)
+        {
+            self.panel_scale()
+        } else {
+            self.scale
+        };
         let point = (
-            (l.0 & 0xFFFF) as i16 as f32 / self.scale,
-            ((l.0 >> 16) & 0xFFFF) as i16 as f32 / self.scale,
+            (l.0 & 0xFFFF) as i16 as f32 / scale,
+            ((l.0 >> 16) & 0xFFFF) as i16 as f32 / scale,
         );
         match msg {
             WM_TIMER if w.0 == CLOCK_TIMER => self.tick(gfx),
             WM_TIMER if w.0 == OUTSIDE_TIMER => self.check_outside(gfx),
+            WM_TIMER if w.0 == EDGE_TIMER => self.poll_edges(gfx),
             AUDIO_CHANGED => {
                 if let Some(audio) = &mut self.audio {
                     self.volume = audio.volume();
@@ -1552,8 +1808,8 @@ impl Corners {
         let rect = panel.surface.rect;
         let glass = panel.glass;
         let inside_panel = {
-            let x = (cursor.x - rect.left) as f32 / self.scale;
-            let y = (cursor.y - rect.top) as f32 / self.scale;
+            let x = (cursor.x - rect.left) as f32 / self.panel_scale();
+            let y = (cursor.y - rect.top) as f32 / self.panel_scale();
             panel.surface.contains_screen(cursor) && glass.contains(x, y)
         };
         let on_pill = self.left.contains_screen(cursor)
@@ -1665,6 +1921,10 @@ impl Corners {
                 self.close_panel();
                 let _ = launcher::open("ms-screenclip:");
             }
+            Hit::TrayIcons => {
+                self.close_panel();
+                let _ = launcher::open("ms-settings:taskbar");
+            }
             Hit::Notifications => {
                 self.close_panel();
                 launcher::open_notifications();
@@ -1716,6 +1976,7 @@ impl Drop for Corners {
         // SAFETY: The left pill's window owns the clock timer and hot keys.
         unsafe {
             let _ = KillTimer(Some(self.left.hwnd), CLOCK_TIMER);
+            let _ = KillTimer(Some(self.left.hwnd), EDGE_TIMER);
             if self.hotkeys {
                 let _ = UnregisterHotKey(Some(self.left.hwnd), HOTKEY_CONTROL);
                 let _ = UnregisterHotKey(Some(self.left.hwnd), HOTKEY_CALENDAR);
@@ -1730,7 +1991,7 @@ const TRAY_GAP: f32 = 6.0;
 const TRAY_PADDING: f32 = 12.0;
 
 fn tray_width(count: usize) -> f32 {
-    let columns = count.clamp(3, TRAY_COLUMNS) as f32;
+    let columns = count.clamp(4, TRAY_COLUMNS) as f32;
     TRAY_PADDING * 2.0 + columns * TRAY_CELL + (columns - 1.0) * TRAY_GAP
 }
 
@@ -1786,8 +2047,8 @@ impl Corners {
     pub fn hit_test(&self, hwnd: HWND, point: POINT) -> bool {
         match &self.panel {
             Some(panel) if panel.surface.hwnd == hwnd => {
-                let x = (point.x - panel.surface.rect.left) as f32 / self.scale;
-                let y = (point.y - panel.surface.rect.top) as f32 / self.scale;
+                let x = (point.x - panel.surface.rect.left) as f32 / self.panel_scale();
+                let y = (point.y - panel.surface.rect.top) as f32 / self.panel_scale();
                 panel.glass.contains(x, y)
             }
             _ => true,

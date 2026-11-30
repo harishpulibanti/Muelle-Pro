@@ -7,6 +7,7 @@ export type MascotCharacter = "crab" | "cat" | "fox" | "capybara" | "mochi" | "g
 export type DockPosition = "left" | "bottom" | "right";
 export type DockDensity = "compact" | "normal" | "spacious";
 export type DockAutoHideSpeed = "smooth" | "normal" | "fast";
+export type CornerPanelSize = "small" | "medium" | "large";
 /** View of the existing two settings; saved atomically as a mutually exclusive pair. */
 export type DockHidingMode = "visible" | "automatic" | "intelligent";
 /** `auto` follows Windows' light or dark mode. */
@@ -65,6 +66,8 @@ export interface Config {
   cornerTray?: boolean;
   /** Muelle Pro: Ctrl+Alt+C and Ctrl+Alt+D. */
   cornerShortcuts?: boolean;
+  /** Muelle Pro: the size of the corners' panels. */
+  cornerPanelSize?: CornerPanelSize;
   showIndicators: boolean;
   showRecents: boolean;
   bounceOnOpen: boolean;

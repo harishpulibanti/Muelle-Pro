@@ -222,5 +222,10 @@
   "cornersMusic": "Música na central de controle",
   "cornersUsage": "Limites de uso de IA na central de controle",
   "cornersShortcuts": "Atalhos de teclado",
-  "cornersShortcutsHint": "Ctrl+Alt+C abre a central de controle e Ctrl+Alt+D o calendário."
+  "cornersShortcutsHint": "Ctrl+Alt+C abre a central de controle e Ctrl+Alt+D o calendário.",
+  "cornersPanelSize": "Escala dos painéis",
+  "cornersPanelSmall": "Pequeno",
+  "cornersPanelMedium": "Médio",
+  "cornersPanelLarge": "Grande",
+  "cornersHidingHint": "As pílulas se ocultam e aparecem conforme a opção de ocultar do dock."
 }
