@@ -3898,6 +3898,7 @@ dependencies = [
  "muelle-config",
  "muelle-core",
  "muelle-shell",
+ "resvg",
  "serde",
  "serde_json",
  "windows",
