@@ -81,6 +81,7 @@ windows = { workspace = true, features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+resvg = { version = "0.50.0", default-features = false }
 
 [dev-dependencies]
 windows = { workspace = true, features = ["Win32_System_Pipes", "Win32_System_ProcessStatus"] }

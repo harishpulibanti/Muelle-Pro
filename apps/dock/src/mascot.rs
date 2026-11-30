@@ -13,6 +13,8 @@
 pub mod companion;
 #[path = "mascot/placement.rs"]
 mod placement;
+#[path = "mascot/vector.rs"]
+mod vector;
 
 use std::time::{Duration, Instant};
 
@@ -985,6 +987,18 @@ fn cells(character: Character) -> (usize, usize) {
 
 /// `character` with `face`, standing or mid-step, `cell` pixels a cell.
 fn pose_image(character: Character, face: Face, step: bool, cell: u32) -> IconImage {
+    // Muelle Pro draws its vector mascots in the pixel art's box; the pixel
+    // art stays as the fallback.
+    let (columns, rows) = cells(character);
+    if let Some(image) = vector::render(
+        character,
+        face,
+        step,
+        columns as u32 * cell,
+        rows as u32 * cell,
+    ) {
+        return image;
+    }
     match pet(character) {
         Some(pet) => paint(&pet.grid(face, step), cell),
         None => crab_image(face, step, cell),

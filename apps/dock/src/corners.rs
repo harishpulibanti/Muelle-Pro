@@ -422,8 +422,9 @@ pub struct Corners {
     media: Option<crate::media::Watch>,
     usage: Option<crate::usage::Monitor>,
     hotkeys: bool,
-    /// The focus timer ended: the dock's mascot can cheer (`take_cue`).
-    cue: bool,
+    /// A moment for the dock's mascot (`take_cue`): the focus timer ended,
+    /// or airplane mode went on or off.
+    cue: Option<crate::mascot::Act>,
 }
 
 impl Corners {
@@ -473,7 +474,7 @@ impl Corners {
             media: None,
             usage: None,
             hotkeys: false,
-            cue: false,
+            cue: None,
         };
         corners.volume = corners.audio.as_mut().and_then(AudioWatch::volume);
         // SAFETY: Our window; the timer is killed with it.
@@ -575,17 +576,9 @@ impl Corners {
         Ok(())
     }
 
-    /// The focus timer just ended.
-    pub fn take_cue(&mut self) -> bool {
-        std::mem::take(&mut self.cue)
-    }
-
-    /// Where the dock's mascot can come out to cheer: above the right pill.
-    pub fn cue_anchor(&self) -> Option<POINT> {
-        self.right.shown.then_some(POINT {
-            x: (self.right.rect.left + self.right.rect.right) / 2,
-            y: self.right.rect.top,
-        })
+    /// A moment for the dock's mascot, once.
+    pub fn take_cue(&mut self) -> Option<crate::mascot::Act> {
+        self.cue.take()
     }
 
     /* ------------------------------------------------------------ pills */
@@ -1469,7 +1462,7 @@ impl Corners {
         let focus_running = self.focus_until.is_some();
         if focus_running && self.focus_left().is_none() {
             self.focus_until = None;
-            self.cue = true;
+            self.cue = Some(crate::mascot::Act::Fresh);
         }
         if look != self.look {
             self.look = look;
@@ -1626,6 +1619,13 @@ impl Corners {
                 launcher::open_notifications();
             }
             Hit::Switch(switch) => {
+                if switch == Switch::Airplane {
+                    self.cue = Some(if self.radios.state().airplane {
+                        crate::mascot::Act::Online
+                    } else {
+                        crate::mascot::Act::Sleepy
+                    });
+                }
                 self.radios.flip(switch);
                 return Ok(());
             }

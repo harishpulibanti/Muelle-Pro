@@ -319,20 +319,20 @@ impl App {
         Ok(())
     }
 
-    /// The focus timer ended: the mascot comes out above the status pill
-    /// to cheer.
+    /// A moment from the corners (the focus timer ended, airplane mode went
+    /// on or off): the mascot acts it on the dock.
     pub(super) fn take_corner_cue(&mut self) {
-        let Some(corners) = &mut self.corners else {
+        let Some(act) = self
+            .corners
+            .as_mut()
+            .and_then(crate::corners::Corners::take_cue)
+        else {
             return;
         };
-        if !corners.take_cue() {
-            return;
-        }
-        let point = corners.cue_anchor();
         if self.can_perform()
-            && let Some(place) = self.under_or_dock(point)
+            && let Some(place) = self.under_or_dock(None)
         {
-            self.perform(mascot::Act::Fresh, place);
+            self.perform(act, place);
         }
     }
 
