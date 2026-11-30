@@ -1,0 +1,54 @@
+name: Test build
+
+# Every push to the muelle-pro branch builds an unsigned test installer and
+# keeps it for 14 days under the run's "Artifacts". Releases still come from
+# tags (release.yml).
+on:
+  push:
+    branches: [muelle-pro]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/settings/pnpm-lock.yaml
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install settings dependencies
+        working-directory: apps/settings
+        run: pnpm install --frozen-lockfile
+
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+
+      - name: Name the installer after this build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force upload | Out-Null
+          $setup = Get-ChildItem 'target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+          $short = "${{ github.sha }}".Substring(0, 7)
+          Copy-Item $setup.FullName "upload/MuellePro-Setup-test-$short.exe"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MuellePro-Setup-test
+          path: upload/
+          retention-days: 14
+          if-no-files-found: error
