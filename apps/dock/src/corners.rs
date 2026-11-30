@@ -26,7 +26,7 @@ use anyhow::Result;
 use chrono::{Local, Timelike};
 use muelle_shell::{
     launcher,
-    status::{AudioWatch, Network, NetworkWatch, Volume},
+    status::{AudioWatch, Network, NetworkWatch, Privacy, Volume},
     system,
     watch::RegistryWatch,
 };
@@ -76,6 +76,7 @@ pub const RADIOS_CHANGED: u32 = WM_APP + 65;
 pub const BRIGHTNESS_CHANGED: u32 = WM_APP + 66;
 pub const MEDIA_CHANGED: u32 = WM_APP + 67;
 pub const USAGE_CHANGED: u32 = WM_APP + 68;
+pub const PRIVACY_CHANGED: u32 = WM_APP + 69;
 const HOTKEY_CONTROL: i32 = 1;
 const HOTKEY_CALENDAR: i32 = 2;
 const CLOCK_TIMER: usize = 1;
@@ -118,6 +119,8 @@ const PLAY: char = '\u{E768}';
 const PAUSE: char = '\u{E769}';
 const NEXT: char = '\u{E893}';
 const MUSIC: char = '\u{E8D6}';
+const MICROPHONE: char = '\u{E720}';
+const CAMERA: char = '\u{E714}';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Area {
@@ -422,6 +425,11 @@ pub struct Corners {
     media: Option<crate::media::Watch>,
     usage: Option<crate::usage::Monitor>,
     hotkeys: bool,
+    /// Apps using the microphone or camera, shown in the status pill.
+    privacy: Privacy,
+    privacy_watch: Option<RegistryWatch>,
+    /// The input language, when there is more than one ("EN", "HI").
+    language: Option<String>,
     /// A moment for the dock's mascot (`take_cue`): the focus timer ended,
     /// or airplane mode went on or off.
     cue: Option<crate::mascot::Act>,
@@ -474,6 +482,9 @@ impl Corners {
             media: None,
             usage: None,
             hotkeys: false,
+            privacy: muelle_shell::status::privacy(),
+            privacy_watch: muelle_shell::status::watch_privacy(owner, PRIVACY_CHANGED),
+            language: system::input_language(),
             cue: None,
         };
         corners.volume = corners.audio.as_mut().and_then(AudioWatch::volume);
@@ -663,6 +674,23 @@ impl Corners {
         if let Some(label) = &focus_label {
             items.push(label.width / scale + 30.0);
         }
+        let privacy_glyphs: Vec<char> = [
+            (self.privacy.microphone, MICROPHONE),
+            (self.privacy.camera, CAMERA),
+        ]
+        .into_iter()
+        .filter_map(|(on, glyph)| on.then_some(glyph))
+        .collect();
+        if !privacy_glyphs.is_empty() {
+            items.push(privacy_glyphs.len() as f32 * 22.0 + 6.0);
+        }
+        let language_label = match &self.language {
+            Some(code) => Some(gfx.text_brush_sized(code, scale, 12.0, true, palette.ink)?),
+            None => None,
+        };
+        if let Some(label) = &language_label {
+            items.push(label.width / scale);
+        }
         items.push(22.0); // network
         items.push(22.0); // volume
         let battery_text = battery.map(|battery| format!("{}%", battery.percent));
@@ -696,6 +724,19 @@ impl Corners {
                     1.0,
                 )?;
                 x += chip + gap;
+            }
+            if !privacy_glyphs.is_empty() {
+                let chip = privacy_glyphs.len() as f32 * 22.0 + 6.0;
+                canvas.rect(x, 12.0, chip, 24.0, 12.0, rgba(224, 105, 63, 255))?;
+                for (index, glyph) in privacy_glyphs.iter().enumerate() {
+                    let cx = x + 3.0 + 11.0 + index as f32 * 22.0;
+                    canvas.glyph(*glyph, cx, height / 2.0, 0.75, Ink::Light, 1.0)?;
+                }
+                x += chip + gap;
+            }
+            if let Some(label) = &language_label {
+                canvas.label(label, x, height / 2.0 - label.height / scale / 2.0, 0.85)?;
+                x += label.width / scale + gap;
             }
             match self.network {
                 Network::Wifi { bars, has_internet } => {
@@ -1410,6 +1451,13 @@ impl Corners {
                 self.radios.refresh();
                 Ok(())
             }
+            PRIVACY_CHANGED => {
+                if let Some(watch) = &mut self.privacy_watch {
+                    let _ = watch.arm();
+                }
+                self.privacy = muelle_shell::status::privacy();
+                self.draw_pills(gfx)
+            }
             RADIOS_CHANGED | BRIGHTNESS_CHANGED | MEDIA_CHANGED | USAGE_CHANGED => {
                 self.refresh(gfx, Kind::Control)
             }
@@ -1468,7 +1516,10 @@ impl Corners {
             self.look = look;
             return self.relayout(gfx);
         }
-        if focus_running || self.drawn_minute != Some(minute) {
+        let language = system::input_language();
+        let language_changed = language != self.language;
+        self.language = language;
+        if focus_running || language_changed || self.drawn_minute != Some(minute) {
             self.draw_pills(gfx)?;
             if self
                 .panel
@@ -1722,7 +1773,7 @@ unsafe extern "system" fn corner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         WM_TIMER | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_RBUTTONUP => {
             app::corners_message(hwnd, msg, w, l);
         }
-        AUDIO_CHANGED..=USAGE_CHANGED | WM_HOTKEY => app::corners_message(hwnd, msg, w, l),
+        AUDIO_CHANGED..=PRIVACY_CHANGED | WM_HOTKEY => app::corners_message(hwnd, msg, w, l),
         // SAFETY: Default processing for our own window.
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }

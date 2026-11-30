@@ -1,3 +1,12 @@
+> **Muelle Pro** is a fork of [Muelle](https://github.com/crafter-station/Muelle) by Harish Kumar Pulibanti.
+> It replaces the top menu bar with bottom-corner glass pills: a calendar
+> and notifications panel at the bottom left, and at the bottom right the
+> tray icons and an Android-style control center (brightness and volume
+> sliders; Wi-Fi, Bluetooth, airplane mode, hotspot, screenshot and focus
+> tiles; music and AI usage). Its mascots are smooth vector drawings.
+> Builds come from this repository's
+> [Releases](https://github.com/harishpulibanti/Muelle-Pro/releases).
+
 <div align="center">
   
 <img width="50%" alt="Frame 1116606779" src="https://github.com/user-attachments/assets/8c715a53-a0df-4780-9dd4-09ce3ccd9043" />
