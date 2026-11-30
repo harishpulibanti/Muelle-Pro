@@ -567,19 +567,45 @@ impl Default for Config {
     }
 }
 
-/// Moves the settings folder from before the app was renamed to Muelle.
+/// The folder name Muelle Pro keeps its settings and caches under, in both
+/// `%APPDATA%` and `%LOCALAPPDATA%`. Separate from the original Muelle's, so
+/// both can be installed without overwriting each other.
+pub const APP_FOLDER: &str = "Muelle Pro";
+
+/// On first run, copies the original Muelle's settings and pins, so Muelle
+/// Pro starts with the same dock. The original's folder is left untouched.
 pub fn migrate_legacy_folder() {
     let roaming = PathBuf::from(env::var_os("APPDATA").unwrap_or_default());
-    let (old, new) = (roaming.join("WinDock"), roaming.join("Muelle"));
-    if old.is_dir() && !new.exists() {
-        let _ = fs::rename(old, new);
+    let new = roaming.join(APP_FOLDER);
+    if new.exists() {
+        return;
     }
+    for old in [roaming.join("Muelle"), roaming.join("WinDock")] {
+        if old.is_dir() {
+            let _ = copy_dir(&old, &new);
+            return;
+        }
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 #[must_use]
 pub fn default_path() -> PathBuf {
     PathBuf::from(env::var_os("APPDATA").unwrap_or_default())
-        .join("Muelle")
+        .join(APP_FOLDER)
         .join("config.json")
 }
 

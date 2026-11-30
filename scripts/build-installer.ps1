@@ -1,4 +1,4 @@
-# Builds the one-step installer: Muelle_<version>_x64-setup.exe.
+# Builds the one-step installer: Muelle Pro_<version>_x64-setup.exe.
 # Usage: scripts/build-installer.ps1   (from any folder)
 #
 # With TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD) set,

@@ -141,8 +141,8 @@ jobs:
             -Path target/release/muelle-settings.exe,apps/settings/src-tauri/binaries/muelle-x86_64-pc-windows-msvc.exe
           New-Item -ItemType Directory -Force sign/installer | Out-Null
           ./scripts/Assert-SigningMetadata.ps1 -Version $env:VERSION `
-            -Path "target/release/bundle/nsis/Muelle_${env:VERSION}_x64-setup.exe"
-          Copy-Item "target/release/bundle/nsis/Muelle_${env:VERSION}_x64-setup.exe" sign/installer/Muelle-Setup.exe
+            -Path "target/release/bundle/nsis/Muelle Pro_${env:VERSION}_x64-setup.exe"
+          Copy-Item "target/release/bundle/nsis/Muelle Pro_${env:VERSION}_x64-setup.exe" sign/installer/Muelle-Setup.exe
 
       - name: Upload the installer to sign
         if: env.SIGNING_MODE != 'Unsigned'
@@ -175,7 +175,7 @@ jobs:
         env:
           PRODUCTION_THUMBPRINT: ${{ vars.SIGNPATH_PRODUCTION_CERTIFICATE_THUMBPRINT }}
         run: |
-          $setup = (Resolve-Path "target/release/bundle/nsis").Path + "/Muelle_${env:VERSION}_x64-setup.exe"
+          $setup = (Resolve-Path "target/release/bundle/nsis").Path + "/Muelle Pro_${env:VERSION}_x64-setup.exe"
           Copy-Item sign/installer-signed/Muelle-Setup.exe $setup -Force
           ./scripts/Assert-Authenticode.ps1 -Mode $env:SIGNING_MODE `
             -ProductionThumbprint $env:PRODUCTION_THUMBPRINT -ReportDirectory sign/verification-installer -Path $setup
@@ -187,7 +187,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          $setup = (Resolve-Path "target/release/bundle/nsis").Path + "/Muelle_${env:VERSION}_x64-setup.exe"
+          $setup = (Resolve-Path "target/release/bundle/nsis").Path + "/Muelle Pro_${env:VERSION}_x64-setup.exe"
           Push-Location apps/settings
           pnpm tauri signer sign --app-version $env:VERSION $setup
           if ($LASTEXITCODE) { throw 'tauri signer sign failed' }
@@ -227,9 +227,9 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/Assert-ReleaseAntivirus.ps1 -ReportDirectory antivirus-report -Path `
-            target/release/muelle-settings.exe,apps/settings/src-tauri/binaries/muelle-x86_64-pc-windows-msvc.exe,"target/release/bundle/nsis/Muelle_${env:VERSION}_x64-setup.exe" `
-            -DownloadPath "target/release/bundle/nsis/Muelle_${env:VERSION}_x64-setup.exe" `
-            -DownloadSource "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/Muelle_${env:VERSION}_x64-setup.exe"
+            target/release/muelle-settings.exe,apps/settings/src-tauri/binaries/muelle-x86_64-pc-windows-msvc.exe,"target/release/bundle/nsis/Muelle Pro_${env:VERSION}_x64-setup.exe" `
+            -DownloadPath "target/release/bundle/nsis/Muelle Pro_${env:VERSION}_x64-setup.exe" `
+            -DownloadSource "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/MuellePro_${env:VERSION}_x64-setup.exe"
 
       - name: Keep antivirus verification evidence
         if: always() && env.SIGNING_MODE != '' && env.SIGNING_MODE != 'Test'
@@ -240,14 +240,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # latest.json is what the in-app updater reads; Muelle-Setup.exe is a
+      # latest.json is what the in-app updater reads; MuellePro-Setup.exe is a
       # stable name for the website's "latest" download link.
       - name: Prepare release files
         if: env.SIGNING_MODE != 'Test'
         shell: pwsh
         run: |
           $nsis = 'target/release/bundle/nsis'
-          $setup = "Muelle_${env:VERSION}_x64-setup.exe"
+          $setup = "Muelle Pro_${env:VERSION}_x64-setup.exe"
+          # GitHub turns spaces in asset names into dots, so upload without one.
+          $asset = "MuellePro_${env:VERSION}_x64-setup.exe"
           $signature = Get-Content "$nsis/$setup.sig" -Raw
           $repo = "https://github.com/$env:GITHUB_REPOSITORY"
           $manifest = [ordered]@{
@@ -257,15 +259,15 @@ jobs:
             platforms = [ordered]@{
               'windows-x86_64' = [ordered]@{
                 signature = $signature.Trim()
-                url       = "$repo/releases/download/$env:GITHUB_REF_NAME/$setup"
+                url       = "$repo/releases/download/$env:GITHUB_REF_NAME/$asset"
               }
             }
           }
           New-Item -ItemType Directory -Force upload | Out-Null
           $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM upload/latest.json
-          Copy-Item "$nsis/$setup" upload/
-          Copy-Item "$nsis/$setup.sig" upload/
-          Copy-Item "$nsis/$setup" upload/Muelle-Setup.exe
+          Copy-Item "$nsis/$setup" "upload/$asset"
+          Copy-Item "$nsis/$setup.sig" "upload/$asset.sig"
+          Copy-Item "$nsis/$setup" upload/MuellePro-Setup.exe
 
           # The release text is this version's section of CHANGELOG.md (English
           # and Spanish), between its heading and the next one.
@@ -284,4 +286,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create $env:GITHUB_REF_NAME (Get-ChildItem upload).FullName `
-            --draft --notes-file notes.md --title "Muelle $env:GITHUB_REF_NAME"
+            --draft --notes-file notes.md --title "Muelle Pro $env:GITHUB_REF_NAME"

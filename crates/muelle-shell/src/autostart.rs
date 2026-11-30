@@ -44,9 +44,9 @@ use windows::{
     core::{BSTR, HSTRING, Interface, Owned, PCWSTR, PWSTR, w},
 };
 
-const RUN_VALUE: PCWSTR = w!("Muelle");
+const RUN_VALUE: PCWSTR = w!("Muelle Pro");
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const MUELLE_KEY: PCWSTR = w!(r"Software\Muelle");
+const MUELLE_KEY: PCWSTR = w!(r"Software\Muelle Pro");
 const MARKER_VALUE: PCWSTR = w!("Autostart");
 
 /// Starts `exe` at every sign-in, or stops doing so (`None`).
@@ -306,7 +306,7 @@ struct ConfigurationLock(Owned<HANDLE>);
 
 impl ConfigurationLock {
     fn acquire(sid: &str) -> windows::core::Result<Self> {
-        let name = HSTRING::from(format!("Global\\Muelle.Autostart.{sid}"));
+        let name = HSTRING::from(format!("Global\\MuellePro.Autostart.{sid}"));
         // SAFETY: The handle is owned here. Only the successful wait gives
         // ownership of the mutex, which Drop releases on this same thread.
         unsafe {
@@ -357,12 +357,12 @@ fn run_approved() -> bool {
 }
 
 fn task_name(sid: &str) -> BSTR {
-    BSTR::from(format!("Muelle ({sid})"))
+    BSTR::from(format!("Muelle Pro ({sid})"))
 }
 
 fn legacy_task_name() -> BSTR {
     BSTR::from(format!(
-        "Muelle ({})",
+        "Muelle Pro ({})",
         env::var("USERNAME").unwrap_or_default()
     ))
 }

@@ -47,11 +47,11 @@ fn main() {
     let mut resources = winresource::WindowsResource::new();
     resources.set_icon("../../assets/brand/muelle.ico");
     // Code signing checks that every signed file names the same product.
-    resources.set("ProductName", "Muelle");
+    resources.set("ProductName", "Muelle Pro");
     resources.set("FileDescription", "Muelle dock");
     // Complete publisher details: unsigned programs with blank ones are what
     // antivirus heuristics distrust most (issue #82).
-    resources.set("CompanyName", "Muelle");
+    resources.set("CompanyName", "Muelle Pro");
     resources.set("LegalCopyright", "Copyright (c) 2026 Muelle contributors");
     resources.set("OriginalFilename", "muelle.exe");
     resources.set("InternalName", "muelle");

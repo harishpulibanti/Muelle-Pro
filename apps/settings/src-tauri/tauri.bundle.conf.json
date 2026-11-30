@@ -5,10 +5,10 @@
     "targets": [
       "nsis"
     ],
-    "publisher": "Muelle",
-    "copyright": "Copyright (c) 2026 Muelle contributors",
-    "homepage": "https://github.com/crafter-station/Muelle",
-    "shortDescription": "Dock estilo macOS para Windows",
+    "publisher": "Muelle Pro",
+    "copyright": "Copyright (c) 2026 Muelle contributors and Harish Kumar Pulibanti",
+    "homepage": "https://github.com/harishpulibanti/Muelle",
+    "shortDescription": "A macOS-style dock for Windows with an Android-style control center",
     "category": "Utility",
     "externalBin": [
       "binaries/muelle"

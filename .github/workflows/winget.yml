@@ -1,8 +1,7 @@
 name: winget
 
+# Muelle Pro is not published to WinGet: this runs only by hand.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
