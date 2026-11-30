@@ -55,7 +55,7 @@ impl Client {
             .user_agent(concat!(
                 "Muelle/",
                 env!("CARGO_PKG_VERSION"),
-                " (+https://github.com/harishpulibanti/Muelle)"
+                " (+https://github.com/harishpulibanti/Muelle-Pro)"
             ))
             .build()
             .map_err(|error| Error::Network(error.without_url()))?;

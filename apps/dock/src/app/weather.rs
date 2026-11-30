@@ -274,6 +274,17 @@ impl App {
             } else {
                 text.current_location
             };
+            if let Some(corners) = &mut self.corners {
+                let line = cached
+                    .as_ref()
+                    .map(|_| match self.config.display_weather_city() {
+                        Some(city) => format!("{} {degrees} · {title}", city.label),
+                        None => format!("{degrees} · {title}"),
+                    });
+                if let Err(error) = corners.set_weather(&self.gfx, line) {
+                    muelle_shell::log::line(&format!("clima en el calendario: {error:#}"));
+                }
+            }
             let model = Model {
                 degrees,
                 title: title.to_owned(),

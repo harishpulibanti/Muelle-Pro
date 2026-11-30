@@ -319,6 +319,23 @@ impl App {
         Ok(())
     }
 
+    /// The focus timer ended: the mascot comes out above the status pill
+    /// to cheer.
+    pub(super) fn take_corner_cue(&mut self) {
+        let Some(corners) = &mut self.corners else {
+            return;
+        };
+        if !corners.take_cue() {
+            return;
+        }
+        let point = corners.cue_anchor();
+        if self.can_perform()
+            && let Some(place) = self.under_or_dock(point)
+        {
+            self.perform(mascot::Act::Fresh, place);
+        }
+    }
+
     /// A moment found by the menu bar (an AI plan's figure): the crab comes
     /// out under that provider.
     pub(super) fn take_bar_cue(&mut self) {

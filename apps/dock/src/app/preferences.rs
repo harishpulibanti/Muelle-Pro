@@ -323,7 +323,18 @@ impl App {
             notifications: self.config.menu_bar_notifications,
             system_monitor: self.config.menu_bar_system_monitor,
         };
-        if !self.config.menu_bar {
+        // Muelle Pro replaces the menu bar with its bottom corners.
+        let menu_bar = false;
+        if self.corners.is_none() {
+            self.corners = crate::corners::Corners::new(&self.gfx)
+                .inspect_err(|error| eprintln!("muelle: esquinas: {error:#}"))
+                .ok();
+        } else if let Some(corners) = &mut self.corners
+            && let Err(error) = corners.relayout(&self.gfx)
+        {
+            muelle_shell::log::line(&format!("esquinas: {error:#}"));
+        }
+        if !menu_bar {
             self.menubar = None;
         } else if self.menubar.is_none() {
             self.menubar = MenuBar::create(

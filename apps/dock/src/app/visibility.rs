@@ -453,6 +453,12 @@ impl App {
                 tracker::foreground_is_fullscreen(dock.screen)
             }
         });
+        if let Some(corners) = &mut self.corners
+            && let Err(error) = corners.set_visible(&self.gfx, !bar_fullscreen)
+        {
+            crate::recovery::graphics_error(&error);
+            muelle_shell::log::line(&format!("visibilidad de las esquinas: {error:#}"));
+        }
         if let Some(bar) = &mut self.menubar {
             // An auxiliary bar failure must not strand a hidden dock.
             if let Err(error) = bar.set_visible(!bar_fullscreen) {
@@ -496,7 +502,10 @@ impl App {
         // closes or switches desktops. Poll only while our UI is hidden.
         // SAFETY: `self.input` is a live window on this UI thread.
         unsafe {
-            if fullscreen || ((bar_fullscreen || mirror_fullscreen) && self.menubar.is_some()) {
+            if fullscreen
+                || ((bar_fullscreen || mirror_fullscreen)
+                    && (self.menubar.is_some() || self.corners.is_some()))
+            {
                 SetTimer(
                     Some(self.input),
                     FULLSCREEN_TIMER,
@@ -529,7 +538,7 @@ impl App {
                 return Err(error);
             }
         }
-        if !fullscreen && (!bar_fullscreen || self.menubar.is_none()) {
+        if !fullscreen && (!bar_fullscreen || (self.menubar.is_none() && self.corners.is_none())) {
             // SAFETY: This UI thread owns the timer.
             unsafe {
                 let _ = KillTimer(Some(self.input), FULLSCREEN_TIMER);

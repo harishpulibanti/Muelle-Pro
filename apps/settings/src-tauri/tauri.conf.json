@@ -45,7 +45,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4MzA3MzBGQjlFMEY2NkMKUldSczl1QzVEM013S0pXaE50LzJLNmlzdDBsWkRrUExmeUJac3QxMTk5Q29XdXA4NDRZcUEwWDUK",
       "endpoints": [
-        "https://github.com/harishpulibanti/Muelle/releases/latest/download/latest.json"
+        "https://github.com/harishpulibanti/Muelle-Pro/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

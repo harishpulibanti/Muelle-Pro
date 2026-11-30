@@ -92,16 +92,17 @@ use crate::{
 use menus::run_outside;
 
 pub use events::{
-    drag_enter, drag_leave, drag_over, drop_files, group_view_menu, group_view_moved,
-    group_view_press, group_view_press_lost, group_view_release, group_view_tick,
-    menu_bar_accessories_changed, menu_bar_accessories_reset, menu_bar_audio_changed,
-    menu_bar_bluetooth_changed, menu_bar_check_pointer, menu_bar_clicked, menu_bar_dismiss_island,
-    menu_bar_finish_hide, menu_bar_media_changed, menu_bar_mirror_event, menu_bar_monitor_tick,
-    menu_bar_music_focus_lost, menu_bar_music_key, menu_bar_pointer_moved, menu_bar_progress_tick,
-    menu_bar_registry_changed, menu_bar_scrolled, menu_bar_slider_press, menu_bar_slider_release,
-    menu_bar_tick, menu_bar_tray_changed, menu_bar_tray_context, menu_bar_volume_flush,
-    multi_window_view_dismiss, multi_window_view_middle_click, multi_window_view_press,
-    multi_window_view_release, multi_window_view_scroll, multi_window_view_tick,
+    corners_hit_test, corners_message, drag_enter, drag_leave, drag_over, drop_files,
+    group_view_menu, group_view_moved, group_view_press, group_view_press_lost, group_view_release,
+    group_view_tick, menu_bar_accessories_changed, menu_bar_accessories_reset,
+    menu_bar_audio_changed, menu_bar_bluetooth_changed, menu_bar_check_pointer, menu_bar_clicked,
+    menu_bar_dismiss_island, menu_bar_finish_hide, menu_bar_media_changed, menu_bar_mirror_event,
+    menu_bar_monitor_tick, menu_bar_music_focus_lost, menu_bar_music_key, menu_bar_pointer_moved,
+    menu_bar_progress_tick, menu_bar_registry_changed, menu_bar_scrolled, menu_bar_slider_press,
+    menu_bar_slider_release, menu_bar_tick, menu_bar_tray_changed, menu_bar_tray_context,
+    menu_bar_volume_flush, multi_window_view_dismiss, multi_window_view_middle_click,
+    multi_window_view_press, multi_window_view_release, multi_window_view_scroll,
+    multi_window_view_tick,
 };
 pub(crate) use input::primary_button_down;
 pub use lifecycle::{request_quit, run};
@@ -766,6 +767,8 @@ pub(crate) struct App {
     /// What the windows minimized with the genie looked like, oldest first.
     snapshots: Vec<(isize, Snapshot)>,
     menubar: Option<MenuBar>,
+    /// Muelle Pro's bottom-corner pills and panels, in place of the menu bar.
+    corners: Option<crate::corners::Corners>,
     edge_watch: Option<EdgeWatch>,
     /// The display a hiding dock was last brought to by resting the pointer
     /// on its edge, as its screen rectangle. Forgotten when the displays

@@ -1,0 +1,1471 @@
+//! Muelle Pro's bottom corners, in place of the top menu bar.
+//!
+//! Bottom left, a glass pill with the notifications bell, the time and the
+//! date opens the calendar panel. Bottom right, a round tray button opens the
+//! notification-area icons, and a status pill (focus timer, Wi-Fi, volume,
+//! battery) opens the control center: brightness and volume sliders and
+//! Android-style tiles for Wi-Fi, Bluetooth, airplane mode, the hotspot, a
+//! screenshot and a focus timer.
+//!
+//! Each pill and panel is its own window with no background of its own: the
+//! glass is drawn by the compositor and clipped to its rounded shape, as the
+//! dock's is, so no square corner or square shadow shows around it.
+
+#[path = "corners/brightness.rs"]
+mod brightness;
+#[path = "corners/calendar.rs"]
+mod calendar;
+#[path = "corners/draw.rs"]
+mod draw;
+#[path = "corners/radios.rs"]
+mod radios;
+
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use chrono::{Local, Timelike};
+use muelle_shell::{
+    launcher,
+    status::{AudioWatch, Network, NetworkWatch, Volume},
+    system,
+    watch::RegistryWatch,
+};
+use windows::{
+    UI::Composition::{ContainerVisual, Desktop::DesktopWindowTarget},
+    Win32::{
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Dwm::{
+            DWMWA_BORDER_COLOR, DWMWA_USE_HOSTBACKDROPBRUSH, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+        },
+        System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
+        UI::{
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, ReleaseCapture, SetCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+            },
+            WindowsAndMessaging::{
+                CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HTTRANSPARENT,
+                HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, RegisterClassW,
+                SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
+                WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST,
+                WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            },
+        },
+    },
+    core::{BOOL, Interface, w},
+};
+use windows_numerics::Vector2;
+
+use crate::{
+    app, appearance, bluetooth,
+    gfx::{Gfx, Ink},
+    scene::Theme,
+    tray,
+};
+use draw::{Canvas, rgba};
+pub use radios::Switch;
+
+pub const AUDIO_CHANGED: u32 = WM_APP + 60;
+pub const NETWORK_CHANGED: u32 = WM_APP + 61;
+pub const BLUETOOTH_CHANGED: u32 = WM_APP + 62;
+pub const TRAY_CHANGED: u32 = WM_APP + 63;
+pub const TRAY_REGISTRY_CHANGED: u32 = WM_APP + 64;
+pub const RADIOS_CHANGED: u32 = WM_APP + 65;
+pub const BRIGHTNESS_CHANGED: u32 = WM_APP + 66;
+const CLOCK_TIMER: usize = 1;
+const OUTSIDE_TIMER: usize = 2;
+const OUTSIDE_MS: u32 = 60;
+
+// Logical pixels, multiplied by the display scale.
+const PILL_HEIGHT: f32 = 48.0;
+/// Room between the screen's bottom edge and the pills.
+const BOTTOM_GAP: f32 = 12.0;
+const SIDE_GAP: f32 = 14.0;
+const PILL_GAP: f32 = 8.0;
+/// Room between a pill and the panel it opens.
+const PANEL_LIFT: f32 = 10.0;
+/// Clear room around a panel for its shadow.
+const SHADOW_ROOM: f32 = 28.0;
+const PANEL_RADIUS: f32 = 30.0;
+const PADDING: f32 = 18.0;
+const FOCUS_MINUTES: u64 = 25;
+
+// Segoe Fluent Icons / Segoe MDL2 Assets.
+const BELL: char = '\u{EA8F}';
+const WIFI: char = '\u{E701}';
+const ETHERNET: char = '\u{E839}';
+const BLUETOOTH: char = '\u{E702}';
+const AIRPLANE: char = '\u{E709}';
+const HOTSPOT: char = '\u{E704}';
+const SUN: char = '\u{E706}';
+const SPEAKER: char = '\u{E767}';
+const MUTED: char = '\u{E74F}';
+const SNIP: char = '\u{E8C6}';
+const TIMER: char = '\u{E916}';
+const GEAR: char = '\u{E713}';
+const POWER: char = '\u{E7E8}';
+const CHEVRON_UP: char = '\u{E70E}';
+const CHEVRON_DOWN: char = '\u{E70D}';
+const CHEVRON_LEFT: char = '\u{E76B}';
+const CHEVRON_RIGHT: char = '\u{E76C}';
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Area {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl Area {
+    const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+    fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Control,
+    Calendar,
+    Tray,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slider {
+    Brightness,
+    Volume,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    Settings,
+    Power,
+    Switch(Switch),
+    Screenshot,
+    Focus,
+    Notifications,
+    Month(i32),
+    Slider(Slider),
+    TrayIcon(u64),
+}
+
+/// A window with nothing of its own: what it shows is `root`.
+struct Surface {
+    hwnd: HWND,
+    _target: DesktopWindowTarget,
+    root: ContainerVisual,
+    /// Where it is on screen, in physical pixels.
+    rect: RECT,
+    shown: bool,
+}
+
+impl Surface {
+    fn new(gfx: &Gfx) -> Result<Self> {
+        // SAFETY: Class registration and window creation on the UI thread;
+        // `Drop` destroys the window.
+        let hwnd = unsafe {
+            let instance = GetModuleHandleW(None)?;
+            let class = w!("MuelleProCorner");
+            // Registering an existing class fails harmlessly.
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(corner_proc),
+                hInstance: instance.into(),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                lpszClassName: class,
+                ..Default::default()
+            });
+            CreateWindowExW(
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class,
+                w!("Muelle Pro"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )?
+        };
+        let enable = BOOL::from(true);
+        let corners = DWMWCP_DONOTROUND;
+        let border = COLORREF(0xffff_fffe); // DWMWA_COLOR_NONE
+        // SAFETY: Our own window and live values of the declared sizes.
+        // Older Windows versions reject some attributes; that is harmless.
+        unsafe {
+            // Without this, the backdrop brush is black.
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_HOSTBACKDROPBRUSH,
+                (&raw const enable).cast(),
+                size_of_val(&enable) as u32,
+            );
+            // Our glass draws its own round corners and rim: no DWM ones.
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&raw const corners).cast(),
+                size_of_val(&corners) as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                (&raw const border).cast(),
+                size_of_val(&border) as u32,
+            );
+        }
+        // SAFETY: `hwnd` is the live window created above.
+        let target = unsafe {
+            gfx.compositor
+                .cast::<ICompositorDesktopInterop>()?
+                .CreateDesktopWindowTarget(hwnd, true)
+        };
+        let target = match target {
+            Ok(target) => target,
+            Err(error) => {
+                // SAFETY: Our window, not used again.
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                return Err(error.into());
+            }
+        };
+        system::set_window_transitions(hwnd.0 as isize, false);
+        let root = gfx.compositor.CreateContainerVisual()?;
+        target.SetRoot(&root)?;
+        Ok(Self {
+            hwnd,
+            _target: target,
+            root,
+            rect: RECT::default(),
+            shown: false,
+        })
+    }
+
+    fn place(&mut self, rect: RECT) -> Result<()> {
+        // SAFETY: Our window; shown without taking the focus.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )?;
+        }
+        self.rect = rect;
+        self.shown = true;
+        Ok(())
+    }
+
+    fn hide(&mut self) {
+        if self.shown {
+            // SAFETY: Our window.
+            unsafe {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+            }
+            self.shown = false;
+        }
+    }
+
+    fn contains_screen(&self, point: POINT) -> bool {
+        self.shown
+            && point.x >= self.rect.left
+            && point.x < self.rect.right
+            && point.y >= self.rect.top
+            && point.y < self.rect.bottom
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        // SAFETY: Our window, destroyed once.
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+struct Panel {
+    kind: Kind,
+    surface: Surface,
+    /// The glass, inside the shadow room, in window logical pixels.
+    glass: Area,
+    hits: Vec<(Area, Hit)>,
+    sliders: Vec<(Area, Slider)>,
+}
+
+/// The colors of the panels' content for the current theme.
+#[derive(Clone, Copy)]
+struct Palette {
+    ink: Ink,
+    tile_on: windows::UI::Color,
+    tile_on_ink: Ink,
+    tile_off: windows::UI::Color,
+    track: windows::UI::Color,
+    fill: windows::UI::Color,
+    fill_ink: Ink,
+    button: windows::UI::Color,
+    rule: windows::UI::Color,
+}
+
+impl Palette {
+    fn new(light: bool) -> Self {
+        if light {
+            Self {
+                ink: Ink::Dark,
+                tile_on: rgba(26, 95, 214, 255),
+                tile_on_ink: Ink::Light,
+                tile_off: rgba(255, 255, 255, 150),
+                track: rgba(255, 255, 255, 130),
+                fill: rgba(26, 95, 214, 255),
+                fill_ink: Ink::Light,
+                button: rgba(255, 255, 255, 150),
+                rule: rgba(20, 40, 90, 30),
+            }
+        } else {
+            Self {
+                ink: Ink::Light,
+                tile_on: rgba(168, 199, 250, 245),
+                tile_on_ink: Ink::Dark,
+                tile_off: rgba(255, 255, 255, 30),
+                track: rgba(255, 255, 255, 26),
+                fill: rgba(255, 255, 255, 225),
+                fill_ink: Ink::Dark,
+                button: rgba(255, 255, 255, 30),
+                rule: rgba(255, 255, 255, 40),
+            }
+        }
+    }
+}
+
+pub struct Corners {
+    scale: f32,
+    screen: RECT,
+    look: appearance::Look,
+    left: Surface,
+    tray_button: Surface,
+    right: Surface,
+    panel: Option<Panel>,
+    /// The slider being dragged.
+    dragging: Option<(Slider, Area)>,
+    /// When the panel was last redrawn during a drag.
+    drag_drawn: Instant,
+    month_offset: i32,
+    audio: Option<AudioWatch>,
+    volume: Option<Volume>,
+    _network: Option<NetworkWatch>,
+    network: Network,
+    _bluetooth: Option<bluetooth::Monitor>,
+    tray: Option<tray::Watch>,
+    tray_registry: Option<RegistryWatch>,
+    radios: radios::Radios,
+    brightness: brightness::Brightness,
+    focus_until: Option<Instant>,
+    /// "Chennai 27° · Light rain".
+    weather: Option<String>,
+    /// The minute the pills last showed, so they redraw once a minute.
+    drawn_minute: Option<u32>,
+    visible: bool,
+    /// The focus timer ended: the dock's mascot can cheer (`take_cue`).
+    cue: bool,
+}
+
+impl Corners {
+    pub fn new(gfx: &Gfx) -> Result<Self> {
+        let left = Surface::new(gfx)?;
+        let tray_button = Surface::new(gfx)?;
+        let right = Surface::new(gfx)?;
+        // The left pill's window hears every change and runs the clock.
+        let owner = left.hwnd.0 as isize;
+        let monitor = system::primary_monitor();
+        let mut corners = Self {
+            scale: monitor.map_or(1.0, |monitor| monitor.scale),
+            screen: monitor.map(|monitor| monitor.screen).unwrap_or_default(),
+            look: appearance::current(),
+            left,
+            tray_button,
+            right,
+            panel: None,
+            dragging: None,
+            drag_drawn: Instant::now(),
+            month_offset: 0,
+            audio: AudioWatch::new(owner, AUDIO_CHANGED),
+            volume: None,
+            _network: NetworkWatch::new(owner, NETWORK_CHANGED),
+            network: muelle_shell::status::network(),
+            _bluetooth: bluetooth::Monitor::new(owner, BLUETOOTH_CHANGED).ok(),
+            tray: tray::Watch::new(owner, TRAY_CHANGED),
+            tray_registry: RegistryWatch::new(
+                tray::registry_path(),
+                true,
+                owner,
+                TRAY_REGISTRY_CHANGED,
+            ),
+            radios: radios::Radios::new(owner, RADIOS_CHANGED),
+            brightness: brightness::Brightness::new(owner, BRIGHTNESS_CHANGED),
+            focus_until: None,
+            weather: None,
+            drawn_minute: None,
+            visible: true,
+            cue: false,
+        };
+        corners.volume = corners.audio.as_mut().and_then(AudioWatch::volume);
+        // SAFETY: Our window; the timer is killed with it.
+        unsafe {
+            SetTimer(Some(corners.left.hwnd), CLOCK_TIMER, 1_000, None);
+        }
+        corners.draw_pills(gfx)?;
+        Ok(corners)
+    }
+
+    fn px(&self, value: f32) -> i32 {
+        (value * self.scale).round() as i32
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::new(self.look.light)
+    }
+
+    fn theme(&self) -> Theme {
+        Theme::for_popup_look(self.look)
+    }
+
+    /// Hidden while a full-screen app covers the display.
+    pub fn set_visible(&mut self, gfx: &Gfx, visible: bool) -> Result<()> {
+        if visible == self.visible {
+            return Ok(());
+        }
+        self.visible = visible;
+        if visible {
+            self.draw_pills(gfx)
+        } else {
+            self.close_panel();
+            self.left.hide();
+            self.tray_button.hide();
+            self.right.hide();
+            Ok(())
+        }
+    }
+
+    /// The displays or the theme changed.
+    pub fn relayout(&mut self, gfx: &Gfx) -> Result<()> {
+        if let Some(monitor) = system::primary_monitor() {
+            self.scale = monitor.scale;
+            self.screen = monitor.screen;
+        }
+        self.look = appearance::current();
+        self.close_panel();
+        self.draw_pills(gfx)
+    }
+
+    pub fn set_weather(&mut self, gfx: &Gfx, weather: Option<String>) -> Result<()> {
+        if weather == self.weather {
+            return Ok(());
+        }
+        self.weather = weather;
+        if self
+            .panel
+            .as_ref()
+            .is_some_and(|panel| panel.kind == Kind::Calendar)
+        {
+            self.open(gfx, Kind::Calendar)?;
+        }
+        Ok(())
+    }
+
+    /// The focus timer just ended.
+    pub fn take_cue(&mut self) -> bool {
+        std::mem::take(&mut self.cue)
+    }
+
+    /// Where the dock's mascot can come out to cheer: above the right pill.
+    pub fn cue_anchor(&self) -> Option<POINT> {
+        self.right.shown.then_some(POINT {
+            x: (self.right.rect.left + self.right.rect.right) / 2,
+            y: self.right.rect.top,
+        })
+    }
+
+    /* ------------------------------------------------------------ pills */
+
+    fn draw_pills(&mut self, gfx: &Gfx) -> Result<()> {
+        if !self.visible {
+            return Ok(());
+        }
+        let now = Local::now();
+        self.drawn_minute = Some(now.hour() * 60 + now.minute());
+        let theme = self.theme();
+        let palette = self.palette();
+        let (scale, height) = (self.scale, PILL_HEIGHT);
+        let bottom = self.screen.bottom - self.px(BOTTOM_GAP);
+        let top = bottom - self.px(height);
+
+        // Left: bell, time and date.
+        let time = now.format("%-I:%M %p").to_string();
+        let date = now.format("%a, %-d %b").to_string();
+        let canvas_width = {
+            let time_w = gfx
+                .text_brush_sized(&time, scale, 14.0, true, palette.ink)?
+                .width;
+            let date_w = gfx
+                .text_brush_sized(&date, scale, 12.0, false, palette.ink)?
+                .width;
+            16.0 + 22.0 + 14.0 + time_w.max(date_w) / scale + 18.0
+        };
+        let rect = RECT {
+            left: self.screen.left + self.px(SIDE_GAP),
+            top,
+            right: self.screen.left + self.px(SIDE_GAP + canvas_width),
+            bottom,
+        };
+        let open = self.panel.as_ref().map(|panel| panel.kind);
+        {
+            let canvas = Canvas::new(gfx, &self.left.root, scale)?;
+            pill_glass(
+                &canvas,
+                &theme,
+                canvas_width,
+                height,
+                open == Some(Kind::Calendar),
+            )?;
+            canvas.glyph(BELL, 16.0 + 11.0, height / 2.0, 1.1, palette.ink, 1.0)?;
+            canvas.rect(
+                16.0 + 22.0 + 6.0,
+                13.0,
+                1.0,
+                height - 26.0,
+                0.5,
+                palette.rule,
+            )?;
+            canvas.text(&time, 16.0 + 22.0 + 14.0, 7.0, 14.0, true, palette.ink, 1.0)?;
+            canvas.text(
+                &date,
+                16.0 + 22.0 + 14.0,
+                25.0,
+                12.0,
+                false,
+                palette.ink,
+                0.75,
+            )?;
+        }
+        self.left.place(rect)?;
+
+        // Right: focus timer, Wi-Fi, volume, battery.
+        let battery = system::battery();
+        let focus = self.focus_left();
+        let mut items: Vec<f32> = Vec::new();
+        let focus_text = focus.map(|left| format!("{:02}:{:02}", left / 60, left % 60));
+        let focus_label = match &focus_text {
+            Some(text) => Some(gfx.text_brush_sized(text, scale, 13.0, true, Ink::Light)?),
+            None => None,
+        };
+        if let Some(label) = &focus_label {
+            items.push(label.width / scale + 30.0);
+        }
+        items.push(22.0); // network
+        items.push(22.0); // volume
+        let battery_text = battery.map(|battery| format!("{}%", battery.percent));
+        let battery_label = match &battery_text {
+            Some(text) => Some(gfx.text_brush_sized(text, scale, 13.0, false, palette.ink)?),
+            None => None,
+        };
+        if let Some(label) = &battery_label {
+            items.push(26.0 + 5.0 + label.width / scale);
+        }
+        let gap = 12.0;
+        let width = 18.0 * 2.0 + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0);
+        let right_rect = RECT {
+            left: self.screen.right - self.px(SIDE_GAP + width),
+            top,
+            right: self.screen.right - self.px(SIDE_GAP),
+            bottom,
+        };
+        {
+            let canvas = Canvas::new(gfx, &self.right.root, scale)?;
+            pill_glass(&canvas, &theme, width, height, open == Some(Kind::Control))?;
+            let mut x = 18.0;
+            if let Some(label) = &focus_label {
+                let chip = label.width / scale + 30.0;
+                canvas.rect(x, 11.0, chip, 26.0, 13.0, rgba(224, 105, 63, 255))?;
+                canvas.glyph(TIMER, x + 12.0, height / 2.0, 0.75, Ink::Light, 1.0)?;
+                canvas.label(
+                    label,
+                    x + 22.0,
+                    height / 2.0 - label.height / scale / 2.0,
+                    1.0,
+                )?;
+                x += chip + gap;
+            }
+            match self.network {
+                Network::Wifi { bars, has_internet } => {
+                    let label = gfx.wifi_brush(bars, has_internet, scale, palette.ink)?;
+                    canvas.label(&label, x, height / 2.0 - label.height / scale / 2.0, 1.0)?;
+                }
+                Network::Ethernet => {
+                    canvas.glyph(ETHERNET, x + 11.0, height / 2.0, 1.0, palette.ink, 1.0)?;
+                }
+                Network::Offline => {
+                    canvas.glyph(WIFI, x + 11.0, height / 2.0, 1.0, palette.ink, 0.35)?;
+                }
+            }
+            x += 22.0 + gap;
+            let muted = self.volume.is_none_or(|volume| volume.muted);
+            let speaker = if muted { MUTED } else { SPEAKER };
+            canvas.glyph(speaker, x + 11.0, height / 2.0, 1.0, palette.ink, 1.0)?;
+            x += 22.0 + gap;
+            if let (Some(battery), Some(label)) = (battery, &battery_label) {
+                let icon = gfx.battery_brush(
+                    battery.percent,
+                    battery.charging,
+                    battery.saver,
+                    scale,
+                    palette.ink,
+                )?;
+                canvas.label(&icon, x, height / 2.0 - icon.height / scale / 2.0, 1.0)?;
+                canvas.label(
+                    label,
+                    x + 31.0,
+                    height / 2.0 - label.height / scale / 2.0,
+                    1.0,
+                )?;
+            }
+        }
+        self.right.place(right_rect)?;
+
+        // The tray button, left of the status pill.
+        let side = self.px(height);
+        let tray_rect = RECT {
+            left: right_rect.left - self.px(PILL_GAP) - side,
+            top,
+            right: right_rect.left - self.px(PILL_GAP),
+            bottom,
+        };
+        {
+            let canvas = Canvas::new(gfx, &self.tray_button.root, scale)?;
+            pill_glass(&canvas, &theme, height, height, open == Some(Kind::Tray))?;
+            let chevron = if open == Some(Kind::Tray) {
+                CHEVRON_DOWN
+            } else {
+                CHEVRON_UP
+            };
+            canvas.glyph(chevron, height / 2.0, height / 2.0, 0.9, palette.ink, 1.0)?;
+        }
+        self.tray_button.place(tray_rect)?;
+        Ok(())
+    }
+
+    fn focus_left(&self) -> Option<u64> {
+        let until = self.focus_until?;
+        let left = until.checked_duration_since(Instant::now())?;
+        Some(left.as_secs() + u64::from(left.subsec_nanos() > 0))
+    }
+
+    /* ----------------------------------------------------------- panels */
+
+    fn close_panel(&mut self) {
+        if let Some(panel) = self.panel.take() {
+            // SAFETY: The left pill's window owns this timer.
+            unsafe {
+                let _ = KillTimer(Some(self.left.hwnd), OUTSIDE_TIMER);
+            }
+            if self.dragging.take().is_some() {
+                // SAFETY: Releases our own capture.
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+            }
+            drop(panel);
+        }
+    }
+
+    fn toggle(&mut self, gfx: &Gfx, kind: Kind) -> Result<()> {
+        if self.panel.as_ref().is_some_and(|panel| panel.kind == kind) {
+            self.close_panel();
+        } else {
+            if kind == Kind::Calendar {
+                self.month_offset = 0;
+            }
+            if kind == Kind::Control {
+                self.radios.refresh();
+                self.brightness.refresh();
+            }
+            self.open(gfx, kind)?;
+        }
+        self.draw_pills(gfx)
+    }
+
+    /// Opens, or redraws in place, the panel of `kind`.
+    fn open(&mut self, gfx: &Gfx, kind: Kind) -> Result<()> {
+        let mut panel = match self.panel.take() {
+            Some(panel) if panel.kind == kind => panel,
+            other => {
+                drop(other);
+                Panel {
+                    kind,
+                    surface: Surface::new(gfx)?,
+                    glass: Area::new(0.0, 0.0, 0.0, 0.0),
+                    hits: Vec::new(),
+                    sliders: Vec::new(),
+                }
+            }
+        };
+        panel.hits.clear();
+        panel.sliders.clear();
+        let width = match kind {
+            Kind::Control => 360.0,
+            Kind::Calendar => 360.0,
+            Kind::Tray => tray_width(self.tray_icons().len()),
+        };
+        // Drawn at the origin of the glass first, then offset by the room
+        // left for the shadow.
+        let content = gfx.compositor.CreateContainerVisual()?;
+        let height = {
+            let canvas = Canvas::new(gfx, &content, self.scale)?;
+            match kind {
+                Kind::Control => self.draw_control(&canvas, &mut panel, width)?,
+                Kind::Calendar => self.draw_calendar(&canvas, &mut panel, width)?,
+                Kind::Tray => self.draw_tray(gfx, &canvas, &mut panel, width)?,
+            }
+        };
+        let room = SHADOW_ROOM;
+        let outer = (width + room * 2.0, height + room * 2.0);
+        {
+            let canvas = Canvas::new(gfx, &panel.surface.root, self.scale)?;
+            canvas.shadow(room, room, width, height, PANEL_RADIUS)?;
+            let glass = self.theme().panel(
+                gfx,
+                Vector2::new(canvas.px(width), canvas.px(height)),
+                canvas.px(PANEL_RADIUS),
+                self.scale,
+            )?;
+            glass.SetOffset(windows_numerics::Vector3::new(
+                canvas.px(room),
+                canvas.px(room),
+                0.0,
+            ))?;
+            canvas.add_container(&glass)?;
+            content.SetOffset(windows_numerics::Vector3::new(
+                canvas.px(room),
+                canvas.px(room),
+                0.0,
+            ))?;
+            canvas.add_container(&content)?;
+        }
+        for (area, _) in &mut panel.hits {
+            area.x += room;
+            area.y += room;
+        }
+        for (area, _) in &mut panel.sliders {
+            area.x += room;
+            area.y += room;
+        }
+        panel.glass = Area::new(room, room, width, height);
+
+        let anchor = match kind {
+            Kind::Control => self.right.rect,
+            Kind::Calendar => self.left.rect,
+            Kind::Tray => self.tray_button.rect,
+        };
+        let (outer_w, outer_h) = (self.px(outer.0), self.px(outer.1));
+        let room_px = self.px(room);
+        let bottom = anchor.top - self.px(PANEL_LIFT) + room_px;
+        let left = match kind {
+            Kind::Calendar => anchor.left - room_px,
+            Kind::Control => anchor.right + room_px - outer_w,
+            // Centered over the tray button, kept on screen.
+            Kind::Tray => ((anchor.left + anchor.right) / 2 - outer_w / 2)
+                .min(self.screen.right - outer_w + room_px - self.px(SIDE_GAP)),
+        };
+        panel.surface.place(RECT {
+            left,
+            top: bottom - outer_h,
+            right: left + outer_w,
+            bottom,
+        })?;
+        if self.panel.is_none() {
+            // SAFETY: The left pill's window owns this timer.
+            unsafe {
+                SetTimer(Some(self.left.hwnd), OUTSIDE_TIMER, OUTSIDE_MS, None);
+            }
+        }
+        self.panel = Some(panel);
+        Ok(())
+    }
+
+    fn draw_control(&self, canvas: &Canvas<'_>, panel: &mut Panel, width: f32) -> Result<f32> {
+        let palette = self.palette();
+        let ink = palette.ink;
+        let now = Local::now();
+        let inner = width - PADDING * 2.0;
+        let mut y = PADDING;
+
+        // Header: time and date, settings and power.
+        canvas.text(
+            &now.format("%-I:%M").to_string(),
+            PADDING,
+            y - 4.0,
+            30.0,
+            true,
+            ink,
+            1.0,
+        )?;
+        let time_w = canvas
+            .measure(&now.format("%-I:%M").to_string(), 30.0, true, ink)?
+            .width
+            / canvas.scale;
+        canvas.text(
+            &now.format("%p").to_string(),
+            PADDING + time_w + 4.0,
+            y + 12.0,
+            14.0,
+            true,
+            ink,
+            1.0,
+        )?;
+        canvas.text(
+            &now.format("%A, %-d %B").to_string(),
+            PADDING,
+            y + 34.0,
+            13.0,
+            false,
+            ink,
+            0.75,
+        )?;
+        for (index, (glyph, hit)) in [(POWER, Hit::Power), (GEAR, Hit::Settings)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = width - PADDING - 44.0 - index as f32 * 52.0;
+            canvas.rect(x, y + 2.0, 44.0, 44.0, 22.0, palette.button)?;
+            canvas.glyph(glyph, x + 22.0, y + 24.0, 1.0, ink, 1.0)?;
+            panel.hits.push((Area::new(x, y + 2.0, 44.0, 44.0), hit));
+        }
+        y += 56.0 + 14.0;
+
+        // Sliders.
+        let mut sliders = Vec::new();
+        if let Some(level) = self.brightness.level() {
+            sliders.push((Slider::Brightness, SUN, "Brightness", level));
+        }
+        if let Some(volume) = self.volume {
+            let glyph = if volume.muted { MUTED } else { SPEAKER };
+            sliders.push((Slider::Volume, glyph, "Volume", volume.percent));
+        }
+        for (slider, glyph, name, level) in sliders {
+            let area = Area::new(PADDING, y, inner, 50.0);
+            canvas.rect(area.x, area.y, area.w, area.h, 25.0, palette.track)?;
+            let filled = (area.w * f32::from(level) / 100.0).max(50.0);
+            canvas.rect(area.x, area.y, filled, area.h, 25.0, palette.fill)?;
+            canvas.glyph(
+                glyph,
+                area.x + 26.0,
+                area.y + 25.0,
+                1.0,
+                palette.fill_ink,
+                1.0,
+            )?;
+            canvas.text(
+                name,
+                area.x + 44.0,
+                area.y + 15.0,
+                14.0,
+                true,
+                palette.fill_ink,
+                1.0,
+            )?;
+            canvas.text_right(
+                &format!("{level}%"),
+                area.x + area.w - 18.0,
+                area.y + 16.0,
+                13.0,
+                false,
+                ink,
+                0.8,
+            )?;
+            panel.sliders.push((area, slider));
+            panel.hits.push((area, Hit::Slider(slider)));
+            y += 50.0 + 10.0;
+        }
+        y += 4.0;
+
+        // Tiles, two to a row.
+        let radios = self.radios.state();
+        let focus = self.focus_left();
+        let on_off = |on: bool| if on { "On" } else { "Off" };
+        let tiles: Vec<(char, &str, String, Option<bool>, Hit)> = vec![
+            (
+                WIFI,
+                "Wi-Fi",
+                match (radios.wifi, self.network) {
+                    (Some(true), Network::Wifi { .. }) => "Connected".to_owned(),
+                    (Some(on), _) => on_off(on).to_owned(),
+                    (None, _) => "Not available".to_owned(),
+                },
+                radios.wifi,
+                Hit::Switch(Switch::Wifi),
+            ),
+            (
+                BLUETOOTH,
+                "Bluetooth",
+                radios.bluetooth.map_or("Not available", on_off).to_owned(),
+                radios.bluetooth,
+                Hit::Switch(Switch::Bluetooth),
+            ),
+            (
+                AIRPLANE,
+                "Airplane mode",
+                on_off(radios.airplane).to_owned(),
+                Some(radios.airplane),
+                Hit::Switch(Switch::Airplane),
+            ),
+            (
+                HOTSPOT,
+                "Hotspot",
+                radios.hotspot.map_or("Not available", on_off).to_owned(),
+                radios.hotspot,
+                Hit::Switch(Switch::Hotspot),
+            ),
+            (
+                SNIP,
+                "Screenshot",
+                "Snip an area".to_owned(),
+                Some(false),
+                Hit::Screenshot,
+            ),
+            (
+                TIMER,
+                "Focus",
+                focus.map_or_else(
+                    || format!("{FOCUS_MINUTES} min"),
+                    |left| format!("{:02}:{:02} left", left / 60, left % 60),
+                ),
+                Some(focus.is_some()),
+                Hit::Focus,
+            ),
+        ];
+        let tile_w = (inner - 10.0) / 2.0;
+        for (index, (glyph, name, state, on, hit)) in tiles.into_iter().enumerate() {
+            let x = PADDING + (index % 2) as f32 * (tile_w + 10.0);
+            let ty = y + (index / 2) as f32 * (64.0 + 10.0);
+            let active = on == Some(true);
+            let (fill, tile_ink) = if active {
+                (palette.tile_on, palette.tile_on_ink)
+            } else {
+                (palette.tile_off, ink)
+            };
+            canvas.rect(x, ty, tile_w, 64.0, 22.0, fill)?;
+            let faded = if on.is_none() { 0.45 } else { 1.0 };
+            canvas.glyph(glyph, x + 26.0, ty + 32.0, 1.1, tile_ink, faded)?;
+            canvas.text(name, x + 48.0, ty + 13.0, 14.0, true, tile_ink, faded)?;
+            canvas.text(
+                &state,
+                x + 48.0,
+                ty + 33.0,
+                12.0,
+                false,
+                tile_ink,
+                0.8 * faded,
+            )?;
+            if on.is_some() {
+                panel.hits.push((Area::new(x, ty, tile_w, 64.0), hit));
+            }
+        }
+        y += 3.0 * 64.0 + 2.0 * 10.0 + 14.0;
+
+        // Battery.
+        if let Some(battery) = system::battery() {
+            let icon = canvas.gfx.battery_brush(
+                battery.percent,
+                battery.charging,
+                battery.saver,
+                canvas.scale,
+                ink,
+            )?;
+            canvas.label(&icon, PADDING + 2.0, y + 4.0, 1.0)?;
+            let state = if battery.charging {
+                format!("{}% · Charging", battery.percent)
+            } else if battery.saver {
+                format!("{}% · Energy saver", battery.percent)
+            } else {
+                format!("{}%", battery.percent)
+            };
+            canvas.text(&state, PADDING + 36.0, y + 1.0, 13.0, false, ink, 0.8)?;
+            y += 20.0 + 4.0;
+        } else {
+            y -= 14.0;
+        }
+        Ok(y + PADDING)
+    }
+
+    fn draw_calendar(&self, canvas: &Canvas<'_>, panel: &mut Panel, width: f32) -> Result<f32> {
+        let palette = self.palette();
+        let ink = palette.ink;
+        let inner = width - PADDING * 2.0;
+        let mut y = PADDING;
+
+        if let Some(weather) = &self.weather {
+            canvas.text(weather, PADDING, y, 15.0, true, ink, 1.0)?;
+            y += 24.0;
+            canvas.rect(PADDING, y, inner, 1.0, 0.5, palette.rule)?;
+            y += 14.0;
+        }
+
+        let month = calendar::month(self.month_offset);
+        canvas.text(&month.title, PADDING, y + 10.0, 17.0, true, ink, 1.0)?;
+        for (index, (glyph, step)) in [(CHEVRON_RIGHT, 1), (CHEVRON_LEFT, -1)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = width - PADDING - 40.0 - index as f32 * 44.0;
+            canvas.glyph(glyph, x + 20.0, y + 20.0, 0.8, ink, 1.0)?;
+            panel.hits.push((
+                Area::new(x, y, 40.0, 40.0),
+                Hit::Month(self.month_offset + step),
+            ));
+        }
+        y += 48.0;
+        let cell = inner / 7.0;
+        for (column, name) in calendar::WEEKDAYS.iter().enumerate() {
+            canvas.text_centered(
+                name,
+                PADDING + cell * (column as f32 + 0.5),
+                y + 8.0,
+                12.0,
+                false,
+                ink,
+                0.7,
+            )?;
+        }
+        y += 22.0;
+        let row_h = 38.0;
+        let rows = (month.first_column + month.days).div_ceil(7);
+        for day in 1..=month.days {
+            let slot = month.first_column + day - 1;
+            let (column, row) = (slot % 7, slot / 7);
+            let cx = PADDING + cell * (column as f32 + 0.5);
+            let cy = y + row_h * (row as f32 + 0.5);
+            let today = month.today == Some(day);
+            if today {
+                canvas.rect(cx - 17.0, cy - 17.0, 34.0, 34.0, 17.0, palette.tile_on)?;
+            }
+            let day_ink = if today { palette.tile_on_ink } else { ink };
+            canvas.text_centered(&day.to_string(), cx, cy, 14.0, today, day_ink, 1.0)?;
+        }
+        y += row_h * rows as f32 + 12.0;
+
+        canvas.rect(PADDING, y, inner, 1.0, 0.5, palette.rule)?;
+        y += 12.0;
+        let area = Area::new(PADDING, y, inner, 48.0);
+        canvas.rect(area.x, area.y, area.w, area.h, 18.0, palette.button)?;
+        canvas.glyph(BELL, area.x + 26.0, area.y + 24.0, 1.0, ink, 1.0)?;
+        canvas.text(
+            "Notifications",
+            area.x + 46.0,
+            area.y + 14.0,
+            14.0,
+            true,
+            ink,
+            1.0,
+        )?;
+        canvas.glyph(
+            CHEVRON_RIGHT,
+            area.x + area.w - 22.0,
+            area.y + 24.0,
+            0.7,
+            ink,
+            0.7,
+        )?;
+        panel.hits.push((area, Hit::Notifications));
+        y += 48.0;
+        Ok(y + PADDING)
+    }
+
+    fn tray_icons(&self) -> Vec<tray::Icon> {
+        self.tray
+            .as_ref()
+            .map(|tray| tray.snapshot().icons().to_vec())
+            .unwrap_or_default()
+    }
+
+    fn draw_tray(
+        &self,
+        gfx: &Gfx,
+        canvas: &Canvas<'_>,
+        panel: &mut Panel,
+        width: f32,
+    ) -> Result<f32> {
+        let icons = self.tray_icons();
+        if icons.is_empty() {
+            canvas.text_centered(
+                "No icons",
+                width / 2.0,
+                30.0,
+                13.0,
+                false,
+                self.palette().ink,
+                0.7,
+            )?;
+            return Ok(60.0);
+        }
+        let side = (20.0 * self.scale).round() as u32;
+        for (index, icon) in icons.iter().enumerate() {
+            let (column, row) = ((index % TRAY_COLUMNS) as f32, (index / TRAY_COLUMNS) as f32);
+            let x = TRAY_PADDING + column * (TRAY_CELL + TRAY_GAP);
+            let y = TRAY_PADDING + row * (TRAY_CELL + TRAY_GAP);
+            canvas.rect(x, y, TRAY_CELL, TRAY_CELL, 14.0, self.palette().button)?;
+            let brush = gfx.icon_brush(&icon.image, side)?;
+            canvas.brush(
+                &brush.cast()?,
+                x + (TRAY_CELL - 20.0) / 2.0,
+                y + (TRAY_CELL - 20.0) / 2.0,
+                20.0,
+                20.0,
+            )?;
+            panel.hits.push((
+                Area::new(x, y, TRAY_CELL, TRAY_CELL),
+                Hit::TrayIcon(icon.id),
+            ));
+        }
+        let rows = icons.len().div_ceil(TRAY_COLUMNS) as f32;
+        Ok(TRAY_PADDING * 2.0 + rows * TRAY_CELL + (rows - 1.0) * TRAY_GAP)
+    }
+
+    /* ------------------------------------------------------------ input */
+
+    /// A message for one of the corners' windows (see `corner_proc`).
+    pub fn message(&mut self, gfx: &Gfx, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Result<()> {
+        let point = (
+            (l.0 & 0xFFFF) as i16 as f32 / self.scale,
+            ((l.0 >> 16) & 0xFFFF) as i16 as f32 / self.scale,
+        );
+        match msg {
+            WM_TIMER if w.0 == CLOCK_TIMER => self.tick(gfx),
+            WM_TIMER if w.0 == OUTSIDE_TIMER => self.check_outside(gfx),
+            AUDIO_CHANGED => {
+                if let Some(audio) = &mut self.audio {
+                    self.volume = audio.volume();
+                }
+                self.refresh(gfx, Kind::Control)
+            }
+            NETWORK_CHANGED => {
+                self.network = muelle_shell::status::network();
+                self.radios.refresh();
+                self.draw_pills(gfx)
+            }
+            BLUETOOTH_CHANGED => {
+                self.radios.refresh();
+                Ok(())
+            }
+            RADIOS_CHANGED | BRIGHTNESS_CHANGED => self.refresh(gfx, Kind::Control),
+            TRAY_CHANGED | TRAY_REGISTRY_CHANGED => {
+                if msg == TRAY_REGISTRY_CHANGED
+                    && let Some(watch) = &mut self.tray_registry
+                {
+                    let _ = watch.arm();
+                }
+                if let Some(tray) = &self.tray {
+                    tray.refresh();
+                }
+                self.refresh(gfx, Kind::Tray)
+            }
+            WM_LBUTTONUP if hwnd == self.left.hwnd => self.toggle(gfx, Kind::Calendar),
+            WM_LBUTTONUP if hwnd == self.right.hwnd => self.toggle(gfx, Kind::Control),
+            WM_LBUTTONUP if hwnd == self.tray_button.hwnd => {
+                if let Some(tray) = &self.tray {
+                    tray.refresh();
+                }
+                self.toggle(gfx, Kind::Tray)
+            }
+            WM_LBUTTONDOWN => self.press(gfx, hwnd, point),
+            WM_MOUSEMOVE => self.drag(gfx, point),
+            WM_LBUTTONUP => self.release(gfx, hwnd, point, false),
+            WM_RBUTTONUP => self.release(gfx, hwnd, point, true),
+            _ => Ok(()),
+        }
+    }
+
+    /// Redraws the panel of `kind` if it is open.
+    fn refresh(&mut self, gfx: &Gfx, kind: Kind) -> Result<()> {
+        if kind == Kind::Control {
+            self.draw_pills(gfx)?;
+        }
+        if self.panel.as_ref().is_some_and(|panel| panel.kind == kind) && self.dragging.is_none() {
+            self.open(gfx, kind)?;
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self, gfx: &Gfx) -> Result<()> {
+        let now = Local::now();
+        let minute = now.hour() * 60 + now.minute();
+        let look = appearance::current();
+        let focus_running = self.focus_until.is_some();
+        if focus_running && self.focus_left().is_none() {
+            self.focus_until = None;
+            self.cue = true;
+        }
+        if look != self.look {
+            self.look = look;
+            return self.relayout(gfx);
+        }
+        if focus_running || self.drawn_minute != Some(minute) {
+            self.draw_pills(gfx)?;
+            if self
+                .panel
+                .as_ref()
+                .is_some_and(|panel| panel.kind == Kind::Control)
+                && self.dragging.is_none()
+            {
+                self.open(gfx, Kind::Control)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Closes the panel when a click lands anywhere else, or on Escape.
+    fn check_outside(&mut self, _gfx: &Gfx) -> Result<()> {
+        let Some(panel) = &self.panel else {
+            return Ok(());
+        };
+        // SAFETY: Reading the global key state and cursor position.
+        let (pressed, escape, cursor) = unsafe {
+            let mut cursor = POINT::default();
+            let _ = GetCursorPos(&mut cursor);
+            (
+                GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0
+                    || GetAsyncKeyState(i32::from(VK_RBUTTON.0)) < 0,
+                GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0,
+                cursor,
+            )
+        };
+        let rect = panel.surface.rect;
+        let glass = panel.glass;
+        let inside_panel = {
+            let x = (cursor.x - rect.left) as f32 / self.scale;
+            let y = (cursor.y - rect.top) as f32 / self.scale;
+            panel.surface.contains_screen(cursor) && glass.contains(x, y)
+        };
+        let on_pill = self.left.contains_screen(cursor)
+            || self.right.contains_screen(cursor)
+            || self.tray_button.contains_screen(cursor);
+        if escape || (pressed && !inside_panel && !on_pill && self.dragging.is_none()) {
+            self.close_panel();
+            // Redrawn by the next clock tick; keeps this path free of
+            // drawing errors while Windows handles the click elsewhere.
+            self.drawn_minute = None;
+        }
+        Ok(())
+    }
+
+    fn panel_hit(&self, hwnd: HWND, (x, y): (f32, f32)) -> Option<Hit> {
+        let panel = self
+            .panel
+            .as_ref()
+            .filter(|panel| panel.surface.hwnd == hwnd)?;
+        panel
+            .hits
+            .iter()
+            .find(|(area, _)| area.contains(x, y))
+            .map(|(_, hit)| *hit)
+    }
+
+    fn press(&mut self, gfx: &Gfx, hwnd: HWND, point: (f32, f32)) -> Result<()> {
+        if let Some(Hit::Slider(slider)) = self.panel_hit(hwnd, point) {
+            let area = self
+                .panel
+                .as_ref()
+                .and_then(|panel| panel.sliders.iter().find(|(_, s)| *s == slider))
+                .map(|(area, _)| *area);
+            if let Some(area) = area {
+                self.dragging = Some((slider, area));
+                // SAFETY: Our window keeps the mouse while the slider moves.
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                self.slide(slider, area, point.0);
+                return self.redraw_open(gfx);
+            }
+        }
+        Ok(())
+    }
+
+    fn drag(&mut self, gfx: &Gfx, point: (f32, f32)) -> Result<()> {
+        if let Some((slider, area)) = self.dragging {
+            self.slide(slider, area, point.0);
+            // Redrawing the panel draws its text again: often enough for
+            // the slider to follow the pointer, no more.
+            if self.drag_drawn.elapsed() >= Duration::from_millis(40) {
+                self.drag_drawn = Instant::now();
+                return self.redraw_open(gfx);
+            }
+        }
+        Ok(())
+    }
+
+    fn slide(&mut self, slider: Slider, area: Area, x: f32) {
+        let percent = (((x - area.x) / area.w).clamp(0.0, 1.0) * 100.0).round() as u8;
+        match slider {
+            Slider::Brightness => self.brightness.set(percent),
+            Slider::Volume => {
+                if let Some(audio) = &mut self.audio {
+                    let _ = audio.set_percent(percent);
+                    self.volume = audio.volume();
+                }
+            }
+        }
+    }
+
+    fn redraw_open(&mut self, gfx: &Gfx) -> Result<()> {
+        if let Some(kind) = self.panel.as_ref().map(|panel| panel.kind) {
+            self.open(gfx, kind)?;
+        }
+        Ok(())
+    }
+
+    fn release(&mut self, gfx: &Gfx, hwnd: HWND, point: (f32, f32), context: bool) -> Result<()> {
+        if self.dragging.take().is_some() {
+            // SAFETY: Releases the capture taken in `press`.
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            return self.redraw_open(gfx);
+        }
+        let Some(hit) = self.panel_hit(hwnd, point) else {
+            return Ok(());
+        };
+        match hit {
+            Hit::TrayIcon(id) => {
+                self.close_panel();
+                if let Some(tray) = &self.tray {
+                    tray.invoke(id, context);
+                }
+                return self.draw_pills(gfx);
+            }
+            _ if context => return Ok(()),
+            Hit::Settings => {
+                self.close_panel();
+                let _ = launcher::open("ms-settings:");
+            }
+            Hit::Power => {
+                self.close_panel();
+                launcher::open_power_settings();
+            }
+            Hit::Screenshot => {
+                self.close_panel();
+                let _ = launcher::open("ms-screenclip:");
+            }
+            Hit::Notifications => {
+                self.close_panel();
+                launcher::open_notifications();
+            }
+            Hit::Switch(switch) => {
+                self.radios.flip(switch);
+                return Ok(());
+            }
+            Hit::Focus => {
+                self.focus_until = if self.focus_until.is_some() {
+                    None
+                } else {
+                    Some(Instant::now() + Duration::from_secs(FOCUS_MINUTES * 60))
+                };
+                self.redraw_open(gfx)?;
+            }
+            Hit::Month(offset) => {
+                self.month_offset = offset;
+                self.redraw_open(gfx)?;
+            }
+            Hit::Slider(_) => {}
+        }
+        self.draw_pills(gfx)
+    }
+}
+
+impl Drop for Corners {
+    fn drop(&mut self) {
+        self.close_panel();
+        // SAFETY: The left pill's window owns the clock timer.
+        unsafe {
+            let _ = KillTimer(Some(self.left.hwnd), CLOCK_TIMER);
+        }
+    }
+}
+
+const TRAY_COLUMNS: usize = 5;
+const TRAY_CELL: f32 = 44.0;
+const TRAY_GAP: f32 = 6.0;
+const TRAY_PADDING: f32 = 12.0;
+
+fn tray_width(count: usize) -> f32 {
+    let columns = count.clamp(3, TRAY_COLUMNS) as f32;
+    TRAY_PADDING * 2.0 + columns * TRAY_CELL + (columns - 1.0) * TRAY_GAP
+}
+
+/// A pill's glass: fully rounded, brighter while its panel is open.
+fn pill_glass(canvas: &Canvas<'_>, theme: &Theme, w: f32, h: f32, active: bool) -> Result<()> {
+    let glass = theme.panel(
+        canvas.gfx,
+        Vector2::new(canvas.px(w), canvas.px(h)),
+        canvas.px(h / 2.0),
+        canvas.scale,
+    )?;
+    canvas.add_container(&glass)?;
+    if active {
+        let tint = if theme.light {
+            rgba(255, 255, 255, 110)
+        } else {
+            rgba(255, 255, 255, 40)
+        };
+        canvas.rect(0.0, 0.0, w, h, h / 2.0, tint)?;
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn corner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        // A panel's shadow room lets clicks through to what is under it.
+        WM_NCHITTEST => {
+            // SAFETY: Default processing for our own window.
+            let hit = unsafe { DefWindowProcW(hwnd, msg, w, l) };
+            let point = POINT {
+                x: (l.0 & 0xFFFF) as i16 as i32,
+                y: ((l.0 >> 16) & 0xFFFF) as i16 as i32,
+            };
+            if !app::corners_hit_test(hwnd, point) {
+                return LRESULT(HTTRANSPARENT as isize);
+            }
+            return hit;
+        }
+        WM_TIMER | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_RBUTTONUP => {
+            app::corners_message(hwnd, msg, w, l);
+        }
+        AUDIO_CHANGED..=BRIGHTNESS_CHANGED => app::corners_message(hwnd, msg, w, l),
+        // SAFETY: Default processing for our own window.
+        _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
+    }
+    LRESULT(0)
+}
+
+impl Corners {
+    /// Whether a screen point belongs to the content of window `hwnd`
+    /// (false over a panel's shadow room).
+    pub fn hit_test(&self, hwnd: HWND, point: POINT) -> bool {
+        match &self.panel {
+            Some(panel) if panel.surface.hwnd == hwnd => {
+                let x = (point.x - panel.surface.rect.left) as f32 / self.scale;
+                let y = (point.y - panel.surface.rect.top) as f32 / self.scale;
+                panel.glass.contains(x, y)
+            }
+            _ => true,
+        }
+    }
+}

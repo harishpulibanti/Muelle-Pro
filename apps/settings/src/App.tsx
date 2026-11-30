@@ -841,7 +841,8 @@ function updateHint(t: Texts, state: UpdateState, version: string): string {
   }
 }
 
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "system"];
+// Muelle Pro has no top menu bar: its section is left out.
+const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "system"];
 
 const THEMES: readonly Appearance[] = ["auto", "light", "dark", "frosted", "clear", "liquidGlass"];
 

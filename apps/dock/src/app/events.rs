@@ -128,6 +128,34 @@ pub(super) fn with_app_value<T: Default>(
     value
 }
 
+/// A message for one of Muelle Pro's corner windows.
+pub fn corners_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) {
+    with_app("esquinas", |app| {
+        if let Some(corners) = app.corners.as_mut()
+            && let Err(error) = corners.message(&app.gfx, hwnd, msg, w, l)
+        {
+            crate::recovery::graphics_error(&error);
+            muelle_shell::log::line(&format!("esquinas: {error:#}"));
+        }
+        app.take_corner_cue();
+        Ok(())
+    });
+}
+
+/// Whether a corner window takes the pointer at a screen point; a panel's
+/// shadow room lets it through.
+pub fn corners_hit_test(hwnd: HWND, point: POINT) -> bool {
+    let mut inside = true;
+    with_app("esquinas", |app| {
+        inside = app
+            .corners
+            .as_ref()
+            .is_none_or(|corners| corners.hit_test(hwnd, point));
+        Ok(())
+    });
+    inside
+}
+
 pub fn menu_bar_clicked(x: f32, y: f32) {
     with_app_then("barra superior", |app| {
         if let Some(bar) = &mut app.menubar {
@@ -773,6 +801,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 REFRESH_TIMER => with_app("recomposición del dock", |app| {
                     app.apply_edge_settings();
                     app.sync_menu_bar_displays();
+                    if let Some(corners) = &mut app.corners {
+                        corners.relayout(&app.gfx)?;
+                    }
                     if DISPLAYS_CHANGED.swap(false, Ordering::Relaxed) {
                         app.rebuild()?;
                     } else {

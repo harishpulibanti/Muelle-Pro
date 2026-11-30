@@ -276,6 +276,7 @@ pub fn run() -> Result<()> {
             flights: Vec::new(),
             snapshots: Vec::new(),
             menubar: None,
+            corners: None,
             edge_watch: None,
             dock_display,
             names: HashMap::new(),
@@ -615,6 +616,7 @@ impl App {
             self.appbar = None;
             self.appbar = AppBar::register(self.visual, APPBAR_CALLBACK);
             self.menubar = None;
+            self.corners = None;
             self.apply_menu_bar_setting();
         }
         self.stage = None;
