@@ -213,5 +213,14 @@
     "Golden Gate Bridge",
     "Misty green hills",
     "Blue abstract waves"
-  ]
+  ],
+  "corners": "Corners",
+  "cornersCalendar": "Calendar pill",
+  "cornersCalendarHint": "Time, date, calendar and notifications at the bottom left.",
+  "cornersTray": "Tray button",
+  "cornersTrayHint": "Shows the notification-area icons, next to the status pill.",
+  "cornersMusic": "Music in the control center",
+  "cornersUsage": "AI usage limits in the control center",
+  "cornersShortcuts": "Keyboard shortcuts",
+  "cornersShortcutsHint": "Ctrl+Alt+C opens the control center, Ctrl+Alt+D the calendar."
 }

@@ -213,5 +213,14 @@
     "金门大桥",
     "雾中青山",
     "蓝色抽象波浪"
-  ]
+  ],
+  "corners": "角落",
+  "cornersCalendar": "日历胶囊",
+  "cornersCalendarHint": "左下角显示时间、日期、日历和通知。",
+  "cornersTray": "托盘按钮",
+  "cornersTrayHint": "在状态胶囊旁显示通知区域图标。",
+  "cornersMusic": "控制中心中的音乐",
+  "cornersUsage": "控制中心中的 AI 用量限制",
+  "cornersShortcuts": "键盘快捷键",
+  "cornersShortcutsHint": "Ctrl+Alt+C 打开控制中心，Ctrl+Alt+D 打开日历。"
 }

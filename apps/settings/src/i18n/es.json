@@ -213,5 +213,14 @@
     "Puente Golden Gate",
     "Colinas verdes con niebla",
     "Ondas azules"
-  ]
+  ],
+  "corners": "Esquinas",
+  "cornersCalendar": "Píldora del calendario",
+  "cornersCalendarHint": "Hora, fecha, calendario y notificaciones abajo a la izquierda.",
+  "cornersTray": "Botón de la bandeja",
+  "cornersTrayHint": "Muestra los iconos del área de notificación, junto a la píldora de estado.",
+  "cornersMusic": "Música en el centro de control",
+  "cornersUsage": "Límites de uso de IA en el centro de control",
+  "cornersShortcuts": "Atajos de teclado",
+  "cornersShortcutsHint": "Ctrl+Alt+C abre el centro de control y Ctrl+Alt+D el calendario."
 }

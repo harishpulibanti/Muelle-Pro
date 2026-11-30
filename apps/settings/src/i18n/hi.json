@@ -213,5 +213,14 @@
     "गोल्डन गेट ब्रिज",
     "कोहरे वाली हरी पहाड़ियाँ",
     "नीली अमूर्त लहरें"
-  ]
+  ],
+  "corners": "कोने",
+  "cornersCalendar": "कैलेंडर पिल",
+  "cornersCalendarHint": "नीचे बाईं ओर समय, तारीख, कैलेंडर और सूचनाएँ।",
+  "cornersTray": "ट्रे बटन",
+  "cornersTrayHint": "स्टेटस पिल के पास सूचना-क्षेत्र के आइकन दिखाता है।",
+  "cornersMusic": "कंट्रोल सेंटर में संगीत",
+  "cornersUsage": "कंट्रोल सेंटर में AI उपयोग सीमाएँ",
+  "cornersShortcuts": "कीबोर्ड शॉर्टकट",
+  "cornersShortcutsHint": "Ctrl+Alt+C कंट्रोल सेंटर और Ctrl+Alt+D कैलेंडर खोलता है।"
 }

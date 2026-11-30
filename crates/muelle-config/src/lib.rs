@@ -122,6 +122,15 @@ pub struct Config {
     /// primary one. On by default; the other displays show the same bar,
     /// with the app name dimmed where that app is not.
     pub menu_bar_all_displays: bool,
+    /// Muelle Pro: the bottom-left pill (time, date, notifications bell)
+    /// and its calendar panel. On by default.
+    pub corner_calendar: bool,
+    /// Muelle Pro: the round button that shows the notification-area icons,
+    /// left of the status pill. On by default.
+    pub corner_tray: bool,
+    /// Muelle Pro: Ctrl+Alt+C opens the control center and Ctrl+Alt+D the
+    /// calendar. On by default.
+    pub corner_shortcuts: bool,
     /// Opt-in peripheral monitoring. Off means no accessory reader or queries.
     pub accessory_battery: bool,
     /// Weather card; enabled by default.
@@ -543,6 +552,9 @@ impl Default for Config {
             menu_bar_notifications: false,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,
+            corner_calendar: true,
+            corner_tray: true,
+            corner_shortcuts: true,
             menu_bar_clock_target: None,
             accessory_battery: false,
             weather: true,

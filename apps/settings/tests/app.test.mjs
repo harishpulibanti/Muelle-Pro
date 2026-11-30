@@ -183,7 +183,7 @@ test("a pending desktop preview cannot overwrite a new wallpaper chosen in Setti
 });
 
 test("each section renders only its own controls, in every language and visibility state", () => {
-  const markers = { appearance: "themeHint", dock: "size", windows: "genie", menubar: "menuBarShow", system: "autostart" };
+  const markers = { appearance: "themeHint", dock: "size", windows: "genie", menubar: "cornersCalendar", system: "autostart" };
   for (const language of Object.keys(texts)) for (const menuBar of [true, false]) {
     for (const section of Object.keys(markers)) {
       const view = fixture(section, { language, menuBar });
@@ -284,10 +284,9 @@ test("retired Windows status-item overrides expose no controls and create no sav
     const unmount = await view.mount();
     try {
       const controls = [...elements(view.body())].filter((node) => "checked" in node.props);
-      assert.deepEqual(controls.map((node) => node.props.label), [texts[language].menuBarShow,
-        texts[language].menuBarMusic, texts[language].aiUsage,
-        texts[language].accessoryBattery, texts[language].menuBarSystemMonitor,
-        texts[language].menuBarNotifications, texts[language].menuBarAllDisplays]);
+      assert.deepEqual(controls.map((node) => node.props.label), [texts[language].cornersCalendar,
+        texts[language].cornersTray, texts[language].cornersMusic, texts[language].cornersUsage,
+        texts[language].cornersShortcuts]);
       view.fire(60);
       await settle();
       assert.deepEqual(view.calls, []);
@@ -296,46 +295,18 @@ test("retired Windows status-item overrides expose no controls and create no sav
   }
 });
 
-test("the notifications button is opt-in and the clock target can be chosen and reset", async () => {
-  const picked = "C:\\Apps\\Calendar.lnk";
-  const native = { clockTarget: picked };
-  const view = fixture("menubar", { menuBarNotifications: undefined, menuBarClockTarget: undefined }, async () => {}, native);
-  const bell = () => [...elements(view.body())].find((node) =>
-    node.props.label === texts.en.menuBarNotifications && "checked" in node.props).props.checked;
-  const markup = () => renderToStaticMarkup(view.body());
+test("Muelle Pro's corners are on by default and each switch saves only its own key", async () => {
+  const view = fixture("menubar", { cornerCalendar: undefined, cornerTray: undefined, cornerShortcuts: undefined });
+  const checked = (label) => [...elements(view.body())].find((node) =>
+    node.props.label === label && "checked" in node.props).props.checked;
   const unmount = await view.mount();
   try {
-    assert.equal(bell(), false);
-    assert.match(markup(), new RegExp(texts.en.clockTargetDefault));
-    assert.doesNotMatch(markup(), new RegExp(texts.en.clockTargetReset));
-    view.change(texts.en.menuBarNotifications, true);
+    for (const key of ["cornersCalendar", "cornersTray", "cornersShortcuts"]) assert.equal(checked(texts.en[key]), true);
+    view.change(texts.en.cornersTray, false);
     view.fire(60);
     await settle();
-    assert.equal(bell(), true);
-    assert.deepEqual(view.calls, [{ menuBarNotifications: true }]);
-
-    view.button(texts.en.clockTargetChoose);
-    await settle();
-    view.fire(60);
-    await settle();
-    assert.deepEqual(view.clockPicks, [{ current: null, apps: texts.en.clockTargetApps, all: texts.en.clockTargetAllFiles }]);
-    assert.deepEqual(view.calls.at(-1), { menuBarClockTarget: picked });
-    assert.ok(markup().includes(picked));
-
-    // Cancelling the dialog changes nothing.
-    native.clockTarget = null;
-    view.button(texts.en.clockTargetChoose);
-    await settle();
-    view.fire(60);
-    await settle();
-    assert.equal(view.calls.length, 2);
-    assert.equal(view.clockPicks.at(-1).current, picked);
-
-    view.button(texts.en.clockTargetReset);
-    view.fire(60);
-    await settle();
-    assert.deepEqual(view.calls.at(-1), { menuBarClockTarget: null });
-    assert.match(markup(), new RegExp(texts.en.clockTargetDefault));
+    assert.deepEqual(view.calls, [{ cornerTray: false }]);
+    assert.equal(checked(texts.en.cornersTray), false);
   } finally { unmount(); }
 });
 
@@ -476,27 +447,12 @@ test("a failed mascot save retries its preview with the newer selected character
   } finally { unmount(); }
 });
 
-test("menu bar visibility is one choice of three, like the dock's", async () => {
-  const view = fixture("menubar");
-  const unmount = await view.mount();
-  try {
-    const select = [...elements(view.body())].find((node) =>
-      node.props.label === texts.en.menuBarHidingMode && "value" in node.props);
-    assert.equal(select.props.value, "visible");
-    view.change(texts.en.menuBarHidingMode, "intelligent");
-    view.change(texts.en.menuBarHidingMode, "automatic");
-    view.fire(60);
-    await settle();
-    assert.deepEqual(view.calls, [{ menuBarAutoHide: true, menuBarSmartHide: false }]);
-  } finally { unmount(); }
-});
-
 test("failed writes remain retryable and prevent closing until saved", async () => {
   let fail = true;
   const view = fixture("menubar", {}, async () => { if (fail) throw new Error("disk busy"); });
   const unmount = await view.mount();
   try {
-    view.change(texts.en.menuBarMusic, false);
+    view.change(texts.en.cornersMusic, false);
     view.fire(60);
     await settle();
     assert.equal(await view.close(), true);
@@ -515,11 +471,11 @@ test("a queued newer choice wins over an earlier failed write", async () => {
     ? new Promise((_, reject) => { rejectFirst = reject; }) : Promise.resolve());
   const unmount = await view.mount();
   try {
-    view.change(texts.en.menuBarMusic, false);
+    view.change(texts.en.cornersMusic, false);
     view.fire(60);
     await settle();
-    view.change(texts.en.menuBarMusic, true);
-    view.change(texts.en.aiUsage, false);
+    view.change(texts.en.cornersMusic, true);
+    view.change(texts.en.cornersUsage, false);
     view.fire(60);
     rejectFirst(new Error("disk busy"));
     await settle();

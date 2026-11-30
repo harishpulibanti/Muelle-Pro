@@ -41,15 +41,16 @@ use windows::{
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
         UI::{
             Input::KeyboardAndMouse::{
-                GetAsyncKeyState, ReleaseCapture, SetCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+                GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey,
+                ReleaseCapture, SetCapture, UnregisterHotKey, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
             },
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HTTRANSPARENT,
                 HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, RegisterClassW,
                 SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
-                WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST,
-                WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                WM_APP, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+                WM_NCHITTEST, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
+                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -73,6 +74,10 @@ pub const TRAY_CHANGED: u32 = WM_APP + 63;
 pub const TRAY_REGISTRY_CHANGED: u32 = WM_APP + 64;
 pub const RADIOS_CHANGED: u32 = WM_APP + 65;
 pub const BRIGHTNESS_CHANGED: u32 = WM_APP + 66;
+pub const MEDIA_CHANGED: u32 = WM_APP + 67;
+pub const USAGE_CHANGED: u32 = WM_APP + 68;
+const HOTKEY_CONTROL: i32 = 1;
+const HOTKEY_CALENDAR: i32 = 2;
 const CLOCK_TIMER: usize = 1;
 const OUTSIDE_TIMER: usize = 2;
 const OUTSIDE_MS: u32 = 60;
@@ -109,6 +114,10 @@ const CHEVRON_UP: char = '\u{E70E}';
 const CHEVRON_DOWN: char = '\u{E70D}';
 const CHEVRON_LEFT: char = '\u{E76B}';
 const CHEVRON_RIGHT: char = '\u{E76C}';
+const PLAY: char = '\u{E768}';
+const PAUSE: char = '\u{E769}';
+const NEXT: char = '\u{E893}';
+const MUSIC: char = '\u{E8D6}';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Area {
@@ -151,6 +160,40 @@ enum Hit {
     Month(i32),
     Slider(Slider),
     TrayIcon(u64),
+    Media(MediaButton),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MediaButton {
+    PlayPause,
+    Next,
+}
+
+/// What the user chose to show (Settings → Corners).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// The bottom-left pill and its calendar panel.
+    pub calendar: bool,
+    /// The tray button.
+    pub tray: bool,
+    /// Ctrl+Alt+C and Ctrl+Alt+D.
+    pub shortcuts: bool,
+    /// What is playing, in the control center.
+    pub music: bool,
+    /// AI plans' usage limits, in the control center.
+    pub usage: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            calendar: true,
+            tray: true,
+            shortcuts: true,
+            music: true,
+            usage: true,
+        }
+    }
 }
 
 /// A window with nothing of its own: what it shows is `root`.
@@ -375,12 +418,16 @@ pub struct Corners {
     /// The minute the pills last showed, so they redraw once a minute.
     drawn_minute: Option<u32>,
     visible: bool,
+    options: Options,
+    media: Option<crate::media::Watch>,
+    usage: Option<crate::usage::Monitor>,
+    hotkeys: bool,
     /// The focus timer ended: the dock's mascot can cheer (`take_cue`).
     cue: bool,
 }
 
 impl Corners {
-    pub fn new(gfx: &Gfx) -> Result<Self> {
+    pub fn new(gfx: &Gfx, options: Options) -> Result<Self> {
         let left = Surface::new(gfx)?;
         let tray_button = Surface::new(gfx)?;
         let right = Surface::new(gfx)?;
@@ -416,6 +463,16 @@ impl Corners {
             weather: None,
             drawn_minute: None,
             visible: true,
+            options: Options {
+                calendar: false,
+                tray: false,
+                shortcuts: false,
+                music: false,
+                usage: false,
+            },
+            media: None,
+            usage: None,
+            hotkeys: false,
             cue: false,
         };
         corners.volume = corners.audio.as_mut().and_then(AudioWatch::volume);
@@ -423,8 +480,44 @@ impl Corners {
         unsafe {
             SetTimer(Some(corners.left.hwnd), CLOCK_TIMER, 1_000, None);
         }
-        corners.draw_pills(gfx)?;
+        corners.set_options(gfx, options)?;
         Ok(corners)
+    }
+
+    /// Applies the user's choices (Settings → Corners).
+    pub fn set_options(&mut self, gfx: &Gfx, options: Options) -> Result<()> {
+        let before = self.options;
+        self.options = options;
+        let owner = self.left.hwnd;
+        if options.music && self.media.is_none() {
+            self.media = crate::media::Watch::start(owner, MEDIA_CHANGED);
+        } else if !options.music {
+            self.media = None;
+        }
+        if options.usage && self.usage.is_none() {
+            self.usage = Some(crate::usage::Monitor::new(owner.0 as isize, USAGE_CHANGED));
+        } else if !options.usage {
+            self.usage = None;
+        }
+        if options.shortcuts != self.hotkeys {
+            self.hotkeys = options.shortcuts;
+            // SAFETY: Hot keys of our own window. Another program may hold
+            // a combination already; that one then does nothing.
+            unsafe {
+                if options.shortcuts {
+                    let flags = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+                    let _ = RegisterHotKey(Some(owner), HOTKEY_CONTROL, flags, u32::from(b'C'));
+                    let _ = RegisterHotKey(Some(owner), HOTKEY_CALENDAR, flags, u32::from(b'D'));
+                } else {
+                    let _ = UnregisterHotKey(Some(owner), HOTKEY_CONTROL);
+                    let _ = UnregisterHotKey(Some(owner), HOTKEY_CALENDAR);
+                }
+            }
+        }
+        if before != options {
+            self.close_panel();
+        }
+        self.draw_pills(gfx)
     }
 
     fn px(&self, value: f32) -> i32 {
@@ -528,7 +621,7 @@ impl Corners {
             bottom,
         };
         let open = self.panel.as_ref().map(|panel| panel.kind);
-        {
+        if self.options.calendar {
             let canvas = Canvas::new(gfx, &self.left.root, scale)?;
             pill_glass(
                 &canvas,
@@ -557,7 +650,13 @@ impl Corners {
                 0.75,
             )?;
         }
-        self.left.place(rect)?;
+        if self.options.calendar {
+            self.left.place(rect)?;
+        } else {
+            self.left.hide();
+            // Still where the calendar would open from, for the shortcut.
+            self.left.rect = rect;
+        }
 
         // Right: focus timer, Wi-Fi, volume, battery.
         let battery = system::battery();
@@ -649,7 +748,7 @@ impl Corners {
             right: right_rect.left - self.px(PILL_GAP),
             bottom,
         };
-        {
+        if self.options.tray {
             let canvas = Canvas::new(gfx, &self.tray_button.root, scale)?;
             pill_glass(&canvas, &theme, height, height, open == Some(Kind::Tray))?;
             let chevron = if open == Some(Kind::Tray) {
@@ -659,7 +758,11 @@ impl Corners {
             };
             canvas.glyph(chevron, height / 2.0, height / 2.0, 0.9, palette.ink, 1.0)?;
         }
-        self.tray_button.place(tray_rect)?;
+        if self.options.tray {
+            self.tray_button.place(tray_rect)?;
+        } else {
+            self.tray_button.hide();
+        }
         Ok(())
     }
 
@@ -697,6 +800,9 @@ impl Corners {
             if kind == Kind::Control {
                 self.radios.refresh();
                 self.brightness.refresh();
+                if let Some(usage) = &mut self.usage {
+                    usage.refresh(false);
+                }
             }
             self.open(gfx, kind)?;
         }
@@ -851,6 +957,13 @@ impl Corners {
         }
         y += 56.0 + 14.0;
 
+        // What is playing.
+        if let Some(track) = self.media.as_ref().and_then(crate::media::Watch::snapshot)
+            && !track.title.is_empty()
+        {
+            y = self.draw_music(canvas, panel, &track, width, y)? + 12.0;
+        }
+
         // Sliders.
         let mut sliders = Vec::new();
         if let Some(level) = self.brightness.level() {
@@ -981,6 +1094,11 @@ impl Corners {
         }
         y += 3.0 * 64.0 + 2.0 * 10.0 + 14.0;
 
+        // AI plans' usage limits.
+        if let Some(usage) = &self.usage {
+            y = self.draw_usage(canvas, &usage.snapshot(), width, y)?;
+        }
+
         // Battery.
         if let Some(battery) = system::battery() {
             let icon = canvas.gfx.battery_brush(
@@ -1004,6 +1122,140 @@ impl Corners {
             y -= 14.0;
         }
         Ok(y + PADDING)
+    }
+
+    fn draw_music(
+        &self,
+        canvas: &Canvas<'_>,
+        panel: &mut Panel,
+        track: &crate::media::Track,
+        width: f32,
+        y: f32,
+    ) -> Result<f32> {
+        let palette = self.palette();
+        let ink = palette.ink;
+        let (x, w, h) = (PADDING, width - PADDING * 2.0, 72.0);
+        canvas.rect(x, y, w, h, 22.0, palette.tile_off)?;
+        let art = 52.0;
+        let (ax, ay) = (x + 10.0, y + (h - art) / 2.0);
+        match crate::media::artwork(track) {
+            Some(image) => {
+                let c = &canvas.gfx.compositor;
+                let side = canvas.px(art) as u32;
+                let picture = canvas.gfx.icon_brush(image, side)?;
+                let radius = canvas.px(14.0);
+                let corners = c.CreateNineGridBrush()?;
+                corners.SetSource(&canvas.gfx.rounded_mask(radius)?)?;
+                corners.SetInsets(radius.ceil() + 1.0)?;
+                let masked = c.CreateMaskBrush()?;
+                masked.SetSource(&picture)?;
+                masked.SetMask(&corners)?;
+                canvas.brush(&masked.cast()?, ax, ay, art, art)?;
+            }
+            None => {
+                canvas.rect(ax, ay, art, art, 14.0, rgba(214, 64, 124, 255))?;
+                canvas.glyph(MUSIC, ax + art / 2.0, ay + art / 2.0, 1.2, Ink::Light, 1.0)?;
+            }
+        }
+        let text_x = ax + art + 12.0;
+        let text_w = (x + w - 100.0 - text_x).max(40.0);
+        let title = canvas.gfx.text_brush_fitted(
+            &track.title,
+            canvas.scale,
+            14.0,
+            true,
+            ink,
+            canvas.px(text_w),
+        )?;
+        canvas.label(&title, text_x, y + 16.0, 1.0)?;
+        if !track.artist.is_empty() {
+            let artist = canvas.gfx.text_brush_fitted(
+                &track.artist,
+                canvas.scale,
+                12.0,
+                false,
+                ink,
+                canvas.px(text_w),
+            )?;
+            canvas.label(&artist, text_x, y + 38.0, 0.75)?;
+        }
+        let buttons = [
+            (
+                if track.playing { PAUSE } else { PLAY },
+                MediaButton::PlayPause,
+                track.toggle,
+            ),
+            (NEXT, MediaButton::Next, track.next),
+        ];
+        for (index, (glyph, button, enabled)) in buttons.into_iter().enumerate() {
+            let bx = x + w - 96.0 + index as f32 * 46.0;
+            let by = y + (h - 44.0) / 2.0;
+            let opacity = if enabled { 1.0 } else { 0.35 };
+            canvas.glyph(glyph, bx + 22.0, by + 22.0, 1.1, ink, opacity)?;
+            if enabled {
+                panel
+                    .hits
+                    .push((Area::new(bx, by, 44.0, 44.0), Hit::Media(button)));
+            }
+        }
+        Ok(y + h)
+    }
+
+    fn draw_usage(
+        &self,
+        canvas: &Canvas<'_>,
+        snapshot: &crate::usage::Snapshot,
+        width: f32,
+        y: f32,
+    ) -> Result<f32> {
+        use crate::usage::{Provider, State};
+        let palette = self.palette();
+        let ink = palette.ink;
+        let shown = snapshot.visible_providers(crate::usage::active_providers());
+        let providers: Vec<Provider> = Provider::ALL
+            .into_iter()
+            .filter(|provider| shown.has(*provider))
+            .collect();
+        if providers.is_empty() {
+            return Ok(y);
+        }
+        let inner = width - PADDING * 2.0;
+        let card_w = (inner - 10.0) / 2.0;
+        let card_h = 64.0;
+        for (index, provider) in providers.iter().enumerate() {
+            let x = PADDING + (index % 2) as f32 * (card_w + 10.0);
+            let cy = y + (index / 2) as f32 * (card_h + 10.0);
+            canvas.rect(x, cy, card_w, card_h, 18.0, palette.tile_off)?;
+            let usage = snapshot.get(*provider);
+            canvas.text(provider.name(), x + 12.0, cy + 9.0, 12.0, false, ink, 0.8)?;
+            let (percent, window, status) = match (usage.state, usage.main_window()) {
+                (State::Ready, Some(window)) => (
+                    Some(window.used_percent),
+                    window.title(),
+                    format!("{}% used", window.used_percent),
+                ),
+                (State::SignIn, _) => (None, String::new(), "Sign in".to_owned()),
+                (State::Loading, _) => (None, String::new(), "Loading".to_owned()),
+                _ => (None, String::new(), "Unavailable".to_owned()),
+            };
+            if !window.is_empty() {
+                canvas.text_right(&window, x + card_w - 12.0, cy + 9.0, 12.0, false, ink, 0.8)?;
+            }
+            let bar_w = card_w - 24.0;
+            canvas.rect(x + 12.0, cy + 30.0, bar_w, 6.0, 3.0, palette.track)?;
+            if let Some(percent) = percent {
+                let filled = (bar_w * f32::from(percent.min(100)) / 100.0).max(6.0);
+                let color = if percent >= 90 {
+                    rgba(224, 105, 63, 255)
+                } else {
+                    palette.fill
+                };
+                canvas.rect(x + 12.0, cy + 30.0, filled, 6.0, 3.0, color)?;
+            }
+            canvas.text(&status, x + 12.0, cy + 42.0, 12.0, true, ink, 1.0)?;
+        }
+        let rows = providers.len().div_ceil(2) as f32;
+        Ok(y + rows * card_h + (rows - 1.0) * 10.0 + 14.0)
     }
 
     fn draw_calendar(&self, canvas: &Canvas<'_>, panel: &mut Panel, width: f32) -> Result<f32> {
@@ -1165,7 +1417,13 @@ impl Corners {
                 self.radios.refresh();
                 Ok(())
             }
-            RADIOS_CHANGED | BRIGHTNESS_CHANGED => self.refresh(gfx, Kind::Control),
+            RADIOS_CHANGED | BRIGHTNESS_CHANGED | MEDIA_CHANGED | USAGE_CHANGED => {
+                self.refresh(gfx, Kind::Control)
+            }
+            WM_HOTKEY if w.0 == HOTKEY_CONTROL as usize => self.toggle(gfx, Kind::Control),
+            WM_HOTKEY if w.0 == HOTKEY_CALENDAR as usize && self.options.calendar => {
+                self.toggle(gfx, Kind::Calendar)
+            }
             TRAY_CHANGED | TRAY_REGISTRY_CHANGED => {
                 if msg == TRAY_REGISTRY_CHANGED
                     && let Some(watch) = &mut self.tray_registry
@@ -1383,6 +1641,18 @@ impl Corners {
                 self.month_offset = offset;
                 self.redraw_open(gfx)?;
             }
+            Hit::Media(button) => {
+                if let Some(media) = &self.media
+                    && let Some(track) = media.snapshot()
+                {
+                    let control = match button {
+                        MediaButton::PlayPause => crate::media::Control::PlayPause,
+                        MediaButton::Next => crate::media::Control::Next,
+                    };
+                    media.send(&track, control);
+                }
+                return Ok(());
+            }
             Hit::Slider(_) => {}
         }
         self.draw_pills(gfx)
@@ -1392,9 +1662,13 @@ impl Corners {
 impl Drop for Corners {
     fn drop(&mut self) {
         self.close_panel();
-        // SAFETY: The left pill's window owns the clock timer.
+        // SAFETY: The left pill's window owns the clock timer and hot keys.
         unsafe {
             let _ = KillTimer(Some(self.left.hwnd), CLOCK_TIMER);
+            if self.hotkeys {
+                let _ = UnregisterHotKey(Some(self.left.hwnd), HOTKEY_CONTROL);
+                let _ = UnregisterHotKey(Some(self.left.hwnd), HOTKEY_CALENDAR);
+            }
         }
     }
 }
@@ -1448,7 +1722,7 @@ unsafe extern "system" fn corner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         WM_TIMER | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_RBUTTONUP => {
             app::corners_message(hwnd, msg, w, l);
         }
-        AUDIO_CHANGED..=BRIGHTNESS_CHANGED => app::corners_message(hwnd, msg, w, l),
+        AUDIO_CHANGED..=USAGE_CHANGED | WM_HOTKEY => app::corners_message(hwnd, msg, w, l),
         // SAFETY: Default processing for our own window.
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }

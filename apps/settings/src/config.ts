@@ -59,6 +59,12 @@ export interface Config {
   menuBarSystemMonitor?: boolean;
   /** The menu bar on every display, not only the primary one. */
   menuBarAllDisplays?: boolean;
+  /** Muelle Pro: the bottom-left calendar pill. */
+  cornerCalendar?: boolean;
+  /** Muelle Pro: the tray button. */
+  cornerTray?: boolean;
+  /** Muelle Pro: Ctrl+Alt+C and Ctrl+Alt+D. */
+  cornerShortcuts?: boolean;
   showIndicators: boolean;
   showRecents: boolean;
   bounceOnOpen: boolean;

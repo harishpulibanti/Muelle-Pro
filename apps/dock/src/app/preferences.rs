@@ -325,12 +325,21 @@ impl App {
         };
         // Muelle Pro replaces the menu bar with its bottom corners.
         let menu_bar = false;
+        let options = crate::corners::Options {
+            calendar: self.config.corner_calendar,
+            tray: self.config.corner_tray,
+            shortcuts: self.config.corner_shortcuts,
+            music: self.config.menu_bar_music,
+            usage: self.config.ai_usage,
+        };
         if self.corners.is_none() {
-            self.corners = crate::corners::Corners::new(&self.gfx)
+            self.corners = crate::corners::Corners::new(&self.gfx, options)
                 .inspect_err(|error| eprintln!("muelle: esquinas: {error:#}"))
                 .ok();
         } else if let Some(corners) = &mut self.corners
-            && let Err(error) = corners.relayout(&self.gfx)
+            && let Err(error) = corners
+                .set_options(&self.gfx, options)
+                .and_then(|()| corners.relayout(&self.gfx))
         {
             muelle_shell::log::line(&format!("esquinas: {error:#}"));
         }

@@ -213,5 +213,14 @@
     "Pont du Golden Gate",
     "Collines vertes dans la brume",
     "Vagues abstraites bleues"
-  ]
+  ],
+  "corners": "Coins",
+  "cornersCalendar": "Pilule du calendrier",
+  "cornersCalendarHint": "Heure, date, calendrier et notifications en bas à gauche.",
+  "cornersTray": "Bouton de la zone de notification",
+  "cornersTrayHint": "Affiche les icônes de la zone de notification, à côté de la pilule d'état.",
+  "cornersMusic": "Musique dans le centre de contrôle",
+  "cornersUsage": "Limites d'utilisation de l'IA dans le centre de contrôle",
+  "cornersShortcuts": "Raccourcis clavier",
+  "cornersShortcutsHint": "Ctrl+Alt+C ouvre le centre de contrôle, Ctrl+Alt+D le calendrier."
 }

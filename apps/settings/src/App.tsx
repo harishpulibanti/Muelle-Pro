@@ -11,7 +11,6 @@ import {
   type DockHidingMode,
   type GenieSpeed,
   type MascotCharacter,
-  type IslandStyle,
   type Language,
   type UpdateInfo,
   type WindowsPreferences,
@@ -29,16 +28,14 @@ import {
   takeSettingsTarget,
   openReleaseNotes,
   openRepository,
-  pickClockTarget,
   pickFolder,
   saveConfig,
   setAutostart,
 } from "./config";
 import { Card, FeatureTile, FeatureTiles, Row, Segmented, Select, Slider, SubRow, Toggle, VisualChoices } from "./controls";
 import {
-  AccessoriesTilePreview, DisplaysTilePreview, DockDensityPreview, DockItemPreview, DockPreview, HidingPreview,
-  IslandPreview, MascotPreview, MonitorTilePreview, MusicTilePreview, NotificationsTilePreview, SettingIcon,
-  SpeedPreview, ThemePreview, UsageTilePreview,
+  DockDensityPreview, DockItemPreview, DockPreview, HidingPreview, MascotPreview, SettingIcon, SpeedPreview,
+  ThemePreview,
 } from "./visuals";
 import { type SectionId, SectionIcon } from "./icons";
 import { UpdateBanner } from "./UpdateBanner";
@@ -305,11 +302,6 @@ export function App() {
   const chooseFolder = () => {
     pickFolder(config.shortcutsFolder)
       .then((folder) => folder && update({ shortcutsFolder: folder }))
-      .catch(() => setFailed(true));
-  };
-  const chooseClockTarget = () => {
-    pickClockTarget(config.menuBarClockTarget ?? null, t.clockTargetApps, t.clockTargetAllFiles)
-      .then((target) => target && update({ menuBarClockTarget: target }))
       .catch(() => setFailed(true));
   };
   const ownMenuBarTheme = config.menuBarAppearance != null;
@@ -688,64 +680,41 @@ export function App() {
           ) : section === "menubar" ? (
             <>
               <Card>
-                <Row icon={<SettingIcon name="menu" />} label={t.menuBarShow} hint={t.menuBarHint}>
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersCalendar} hint={t.cornersCalendarHint}>
                   <Toggle
-                    label={t.menuBarShow}
-                    checked={config.menuBar}
-                    onChange={(menuBar) => update({ menuBar })}
+                    label={t.cornersCalendar}
+                    checked={config.cornerCalendar ?? true}
+                    onChange={(cornerCalendar) => update({ cornerCalendar })}
                   />
                 </Row>
-                <SubRow label={t.menuBarHidingMode} stacked open={config.menuBar}>
-                  <VisualChoices<DockHidingMode>
-                    label={t.menuBarHidingMode}
-                    hideLabel
-                    value={config.menuBarAutoHide ? "automatic" : config.menuBarSmartHide ? "intelligent" : "visible"}
-                    options={[
-                      { value: "visible", label: t.dockHidingVisible, hint: t.menuBarHidingVisibleHint, preview: <HidingPreview mode="visible" target="bar" wallpaper={wallpaper} /> },
-                      { value: "automatic", label: t.dockHidingAutomatic, hint: t.menuBarAutoHideHint, preview: <HidingPreview mode="automatic" target="bar" wallpaper={wallpaper} /> },
-                      { value: "intelligent", label: t.dockHidingIntelligent, hint: t.menuBarHidingIntelligentHint, preview: <HidingPreview mode="intelligent" target="bar" wallpaper={wallpaper} /> },
-                    ]}
-                    onChange={(mode) => update({ menuBarAutoHide: mode === "automatic", menuBarSmartHide: mode === "intelligent" })}
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersTray} hint={t.cornersTrayHint}>
+                  <Toggle
+                    label={t.cornersTray}
+                    checked={config.cornerTray ?? true}
+                    onChange={(cornerTray) => update({ cornerTray })}
                   />
-                </SubRow>
-                <SubRow label={t.menuBarContent} stacked open={config.menuBar}>
-                  <FeatureTiles label={t.menuBarContent} hideLabel>
-                    <FeatureTile key="music" label={t.menuBarMusic} hint={t.menuBarMusicHint} preview={<MusicTilePreview />} checked={config.menuBarMusic} onChange={(menuBarMusic) => update({ menuBarMusic })} />
-                    <FeatureTile key="ai" label={t.aiUsage} hint={t.aiUsageHint} preview={<UsageTilePreview />} checked={config.aiUsage} onChange={(aiUsage) => update({ aiUsage })} />
-                    <FeatureTile key="accessories" label={t.accessoryBattery} hint={t.accessoryBatteryHint} preview={<AccessoriesTilePreview />} checked={config.accessoryBattery} onChange={(accessoryBattery) => update({ accessoryBattery })} />
-                    <FeatureTile key="monitor" label={t.menuBarSystemMonitor} hint={t.menuBarSystemMonitorHint} preview={<MonitorTilePreview />} checked={config.menuBarSystemMonitor ?? false} onChange={(menuBarSystemMonitor) => update({ menuBarSystemMonitor })} />
-                    <FeatureTile key="notifications" label={t.menuBarNotifications} hint={t.menuBarNotificationsHint} preview={<NotificationsTilePreview />} checked={config.menuBarNotifications ?? false} onChange={(menuBarNotifications) => update({ menuBarNotifications })} />
-                    <FeatureTile key="displays" label={t.menuBarAllDisplays} hint={t.menuBarAllDisplaysHint} preview={<DisplaysTilePreview />} checked={config.menuBarAllDisplays ?? true} onChange={(menuBarAllDisplays) => update({ menuBarAllDisplays })} />
-                  </FeatureTiles>
-                </SubRow>
-                <SubRow
-                  label={t.islandStyle}
-                  stacked
-                  open={config.menuBar && (config.menuBarMusic || config.aiUsage)}
-                >
-                  <VisualChoices<IslandStyle>
-                    label={t.islandStyle}
-                    hideLabel
-                    value={config.menuBarIslandStyle}
-                    options={[
-                      { value: "notch", label: t.islandStyleNotch, preview: <IslandPreview style="notch" wallpaper={wallpaper} /> },
-                      { value: "bubble", label: t.islandStyleBubble, preview: <IslandPreview style="bubble" wallpaper={wallpaper} /> },
-                    ]}
-                    onChange={(menuBarIslandStyle) => update({ menuBarIslandStyle })}
+                </Row>
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersMusic}>
+                  <Toggle
+                    label={t.cornersMusic}
+                    checked={config.menuBarMusic}
+                    onChange={(menuBarMusic) => update({ menuBarMusic })}
                   />
-                </SubRow>
-                <SubRow label={t.clockTarget} hint={config.menuBarClockTarget ?? t.clockTargetDefault} open={config.menuBar}>
-                  <div className="push-group">
-                    {config.menuBarClockTarget ? (
-                      <button type="button" className="push" onClick={() => update({ menuBarClockTarget: null })}>
-                        {t.clockTargetReset}
-                      </button>
-                    ) : null}
-                    <button type="button" className="push" onClick={chooseClockTarget}>
-                      {t.clockTargetChoose}
-                    </button>
-                  </div>
-                </SubRow>
+                </Row>
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersUsage}>
+                  <Toggle
+                    label={t.cornersUsage}
+                    checked={config.aiUsage}
+                    onChange={(aiUsage) => update({ aiUsage })}
+                  />
+                </Row>
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersShortcuts} hint={t.cornersShortcutsHint}>
+                  <Toggle
+                    label={t.cornersShortcuts}
+                    checked={config.cornerShortcuts ?? true}
+                    onChange={(cornerShortcuts) => update({ cornerShortcuts })}
+                  />
+                </Row>
               </Card>
             </>
           ) : (
@@ -841,8 +810,8 @@ function updateHint(t: Texts, state: UpdateState, version: string): string {
   }
 }
 
-// Muelle Pro has no top menu bar: its section is left out.
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "system"];
+// Muelle Pro has no top menu bar: its section holds the corners' options.
+const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "system"];
 
 const THEMES: readonly Appearance[] = ["auto", "light", "dark", "frosted", "clear", "liquidGlass"];
 
@@ -876,7 +845,7 @@ function sectionTitle(t: Texts, section: SectionId): string {
     case "windows":
       return t.windows;
     case "menubar":
-      return t.menuBar;
+      return t.corners;
     case "system":
       return t.system;
   }

@@ -213,5 +213,14 @@
     "Ponte Golden Gate",
     "Colinas verdes com neblina",
     "Ondas abstratas azuis"
-  ]
+  ],
+  "corners": "Cantos",
+  "cornersCalendar": "Pílula do calendário",
+  "cornersCalendarHint": "Hora, data, calendário e notificações no canto inferior esquerdo.",
+  "cornersTray": "Botão da bandeja",
+  "cornersTrayHint": "Mostra os ícones da área de notificação, ao lado da pílula de status.",
+  "cornersMusic": "Música na central de controle",
+  "cornersUsage": "Limites de uso de IA na central de controle",
+  "cornersShortcuts": "Atalhos de teclado",
+  "cornersShortcutsHint": "Ctrl+Alt+C abre a central de controle e Ctrl+Alt+D o calendário."
 }
