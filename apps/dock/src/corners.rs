@@ -165,7 +165,6 @@ enum Hit {
     Switch(Switch),
     Screenshot,
     Focus,
-    Notifications,
     Month(i32),
     Slider(Slider),
     TrayIcon(u64),
@@ -483,6 +482,8 @@ pub struct Corners {
     drawn_minute: Option<u32>,
     visible: bool,
     options: Options,
+    /// Where the bell starts in the status pill, in its logical pixels.
+    bell_from: f32,
     reveal: [Reveal; 2],
     media: Option<crate::media::Watch>,
     usage: Option<crate::usage::Monitor>,
@@ -543,6 +544,7 @@ impl Corners {
                 auto_hide: false,
                 panel_size: 1.0,
             },
+            bell_from: f32::MAX,
             reveal: [Reveal::default(); 2],
             media: None,
             usage: None,
@@ -593,6 +595,9 @@ impl Corners {
         }
         if before != options {
             self.close_panel();
+        }
+        if options.tray {
+            tray::promote_all();
         }
         // SAFETY: The left pill's window owns this timer.
         unsafe {
@@ -692,7 +697,7 @@ impl Corners {
         let bottom = self.screen.bottom - self.px(BOTTOM_GAP);
         let top = bottom - self.px(height);
 
-        // Left: bell, time and date.
+        // Left: time and date.
         let time = now.format("%-I:%M %p").to_string();
         let date = now.format("%a, %-d %b").to_string();
         let canvas_width = {
@@ -702,7 +707,7 @@ impl Corners {
             let date_w = gfx
                 .text_brush_sized(&date, scale, 12.0, false, palette.ink)?
                 .width;
-            16.0 + 22.0 + 14.0 + time_w.max(date_w) / scale + 18.0
+            18.0 + time_w.max(date_w) / scale + 18.0
         };
         let rect = RECT {
             left: self.screen.left + self.px(SIDE_GAP),
@@ -720,25 +725,8 @@ impl Corners {
                 height,
                 open == Some(Kind::Calendar),
             )?;
-            canvas.glyph(BELL, 16.0 + 11.0, height / 2.0, 1.1, palette.ink, 1.0)?;
-            canvas.rect(
-                16.0 + 22.0 + 6.0,
-                13.0,
-                1.0,
-                height - 26.0,
-                0.5,
-                palette.rule,
-            )?;
-            canvas.text(&time, 16.0 + 22.0 + 14.0, 7.0, 14.0, true, palette.ink, 1.0)?;
-            canvas.text(
-                &date,
-                16.0 + 22.0 + 14.0,
-                25.0,
-                12.0,
-                false,
-                palette.ink,
-                0.75,
-            )?;
+            canvas.text(&time, 18.0, 7.0, 14.0, true, palette.ink, 1.0)?;
+            canvas.text(&date, 18.0, 25.0, 12.0, false, palette.ink, 0.75)?;
         }
         // Also where the calendar opens from when the pill is off.
         self.left.rect = rect;
@@ -783,7 +771,11 @@ impl Corners {
             items.push(26.0 + 5.0 + label.width / scale);
         }
         let gap = 12.0;
-        let width = 18.0 * 2.0 + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0);
+        // The bell, after a divider: Windows' notifications open above it.
+        let bell = 1.0 + gap + 22.0;
+        let width =
+            18.0 * 2.0 + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0) + gap + bell;
+        self.bell_from = width - 18.0 - bell + 1.0;
         let right_rect = RECT {
             left: self.screen.right - self.px(SIDE_GAP + width),
             top,
@@ -852,6 +844,16 @@ impl Corners {
                     1.0,
                 )?;
             }
+            let divider = self.bell_from;
+            canvas.rect(divider, 13.0, 1.0, height - 26.0, 0.5, palette.rule)?;
+            canvas.glyph(
+                BELL,
+                divider + 1.0 + gap + 11.0,
+                height / 2.0,
+                1.0,
+                palette.ink,
+                1.0,
+            )?;
         }
         self.right.rect = right_rect;
 
@@ -1570,32 +1572,8 @@ impl Corners {
             let day_ink = if today { palette.tile_on_ink } else { ink };
             canvas.text_centered(&day.to_string(), cx, cy, 14.0, today, day_ink, 1.0)?;
         }
-        y += row_h * rows as f32 + 12.0;
+        y += row_h * rows as f32;
 
-        canvas.rect(PADDING, y, inner, 1.0, 0.5, palette.rule)?;
-        y += 12.0;
-        let area = Area::new(PADDING, y, inner, 48.0);
-        canvas.rect(area.x, area.y, area.w, area.h, 18.0, palette.button)?;
-        canvas.glyph(BELL, area.x + 26.0, area.y + 24.0, 1.0, ink, 1.0)?;
-        canvas.text(
-            "Notifications",
-            area.x + 46.0,
-            area.y + 14.0,
-            14.0,
-            true,
-            ink,
-            1.0,
-        )?;
-        canvas.glyph(
-            CHEVRON_RIGHT,
-            area.x + area.w - 22.0,
-            area.y + 24.0,
-            0.7,
-            ink,
-            0.7,
-        )?;
-        panel.hits.push((area, Hit::Notifications));
-        y += 48.0;
         Ok(y + PADDING)
     }
 
@@ -1726,6 +1704,10 @@ impl Corners {
                     && let Some(watch) = &mut self.tray_registry
                 {
                     let _ = watch.arm();
+                    // A new app's icon: shown on the hidden taskbar too.
+                    if self.options.tray {
+                        tray::promote_all();
+                    }
                 }
                 if let Some(tray) = &self.tray {
                     tray.refresh();
@@ -1733,6 +1715,11 @@ impl Corners {
                 self.refresh(gfx, Kind::Tray)
             }
             WM_LBUTTONUP if hwnd == self.left.hwnd => self.toggle(gfx, Kind::Calendar),
+            WM_LBUTTONUP if hwnd == self.right.hwnd && point.0 >= self.bell_from => {
+                self.close_panel();
+                launcher::open_notifications();
+                self.draw_pills(gfx)
+            }
             WM_LBUTTONUP if hwnd == self.right.hwnd => self.toggle(gfx, Kind::Control),
             WM_LBUTTONUP if hwnd == self.tray_button.hwnd => {
                 if let Some(tray) = &self.tray {
@@ -1924,10 +1911,6 @@ impl Corners {
             Hit::TrayIcons => {
                 self.close_panel();
                 let _ = launcher::open("ms-settings:taskbar");
-            }
-            Hit::Notifications => {
-                self.close_panel();
-                launcher::open_notifications();
             }
             Hit::Switch(switch) => {
                 if switch == Switch::Airplane {

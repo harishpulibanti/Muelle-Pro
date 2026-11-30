@@ -1,4 +1,5 @@
-//! Read-only identity and icon cache. Never changes Windows' visibility choices.
+//! Identity and icon cache, read only. The one write is `promote_all`,
+//! which Muelle Pro calls so that every icon reaches its tray panel.
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -168,6 +169,86 @@ pub(super) fn records() -> Vec<Record> {
         }
         records
     }
+}
+
+/// Muelle Pro: asks Windows to show every notification-area icon on the
+/// taskbar, which Muelle hides, so the tray panel can reach them all: each
+/// icon's `IsPromoted` on Windows 11, "always show all icons" on Windows 10.
+/// Only values that differ are written, so the registry change this causes
+/// settles after one round. Returns how many it changed.
+pub(super) fn promote_all() -> usize {
+    let mut changed = 0;
+    let on = 1u32.to_le_bytes();
+    let off = 0u32.to_le_bytes();
+    // SAFETY: Keys are opened, written within bounds and closed by Key.
+    unsafe {
+        let mut explorer = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer"),
+            None,
+            KEY_READ | KEY_SET_VALUE,
+            &mut explorer,
+        )
+        .is_ok()
+        {
+            let explorer = Key(explorer);
+            if number(explorer.0, w!("EnableAutoTray")).is_none_or(|value| value != 0)
+                && RegSetValueExW(
+                    explorer.0,
+                    w!("EnableAutoTray"),
+                    None,
+                    REG_DWORD,
+                    Some(&off),
+                )
+                .is_ok()
+            {
+                changed += 1;
+            }
+        }
+        let mut root = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, PATH, None, KEY_READ, &mut root).is_err() {
+            return changed;
+        }
+        let root = Key(root);
+        for index in 0..4096 {
+            let mut name = [0u16; 256];
+            let mut len = name.len() as u32;
+            if RegEnumKeyExW(
+                root.0,
+                index,
+                Some(PWSTR(name.as_mut_ptr())),
+                &mut len,
+                None,
+                None,
+                None,
+                None,
+            )
+            .is_err()
+            {
+                break;
+            }
+            let mut key = HKEY::default();
+            if RegOpenKeyExW(
+                root.0,
+                PCWSTR(name.as_ptr()),
+                None,
+                KEY_READ | KEY_SET_VALUE,
+                &mut key,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            let key = Key(key);
+            if number(key.0, w!("IsPromoted")) != Some(1)
+                && RegSetValueExW(key.0, w!("IsPromoted"), None, REG_DWORD, Some(&on)).is_ok()
+            {
+                changed += 1;
+            }
+        }
+    }
+    changed
 }
 
 /// Legacy icons use (callback HWND, UID). Enumerate local handles, never read

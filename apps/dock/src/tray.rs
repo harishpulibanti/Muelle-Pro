@@ -11,6 +11,12 @@ pub fn registry_path() -> windows::core::PCWSTR {
     registry::PATH
 }
 
+/// Muelle Pro: shows every notification-area icon on the hidden taskbar, so
+/// the tray panel can reach them (see `registry::promote_all`).
+pub fn promote_all() -> usize {
+    registry::promote_all()
+}
+
 use muelle_shell::icons::IconImage;
 use std::{
     sync::{
