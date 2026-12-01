@@ -101,6 +101,11 @@ impl Watch {
                 }
                 if let Ok(mut client) = native::Client::new(events) {
                     let mut last_scan = Instant::now() - Duration::from_secs(1);
+                    // Apps' own icons, by executable, for this run.
+                    let mut app_icons: std::collections::HashMap<
+                        std::path::PathBuf,
+                        Option<Arc<IconImage>>,
+                    > = std::collections::HashMap::new();
                     let mut retry = None;
                     while !stop.load(Ordering::Acquire) {
                         let mut command = match retry {
@@ -193,18 +198,48 @@ impl Watch {
                                     error.code()
                                 ));
                             }
-                            let Some(png) = registry::snapshot(record.id) else {
-                                continue;
-                            };
-                            let previous = old
-                                .icons()
-                                .iter()
-                                .find(|i| i.id == record.id && i.png.as_ref() == png);
-                            let image = previous
-                                .map(|i| i.image.clone())
-                                .or_else(|| decode(&png).map(Arc::new));
-                            let Some(image) = image else {
-                                continue;
+                            // Muelle Pro: the app's own current icon first.
+                            // Windows' saved snapshot of a tray icon is only
+                            // refreshed now and then, so it can be an old one;
+                            // it stays the fallback (and Explorer's own icons
+                            // always use it).
+                            let app_icon = record
+                                .executable
+                                .as_ref()
+                                .filter(|path| !is_explorer(path))
+                                .and_then(|path| {
+                                    app_icons
+                                        .entry(path.clone())
+                                        .or_insert_with(|| {
+                                            muelle_shell::icons::load_icon(
+                                                &path.to_string_lossy(),
+                                                32,
+                                            )
+                                            .ok()
+                                            .map(Arc::new)
+                                        })
+                                        .clone()
+                                });
+                            let (image, png) = if let Some(image) = app_icon {
+                                (image, Arc::<[u8]>::from(&[][..]))
+                            } else {
+                                let Some(png) = registry::snapshot(record.id) else {
+                                    continue;
+                                };
+                                let previous = old
+                                    .icons()
+                                    .iter()
+                                    .find(|i| i.id == record.id && i.png.as_ref() == png);
+                                let image = previous
+                                    .map(|i| i.image.clone())
+                                    .or_else(|| decode(&png).map(Arc::new));
+                                let Some(image) = image else {
+                                    continue;
+                                };
+                                (
+                                    image,
+                                    previous.map_or_else(|| Arc::from(png), |i| i.png.clone()),
+                                )
                             };
                             icons.push((
                                 rect.left,
@@ -212,7 +247,7 @@ impl Watch {
                                     id: record.id,
                                     name: button.name.clone(),
                                     image,
-                                    png: previous.map_or_else(|| Arc::from(png), |i| i.png.clone()),
+                                    png,
                                 },
                             ));
                         }
@@ -276,6 +311,13 @@ impl Drop for Watch {
         let _ = self.signal.sender.try_send(Command::Refresh);
         // No join on UI: bounded UIA transactions and COM teardown stay on worker.
     }
+}
+
+/// Windows' own notification-area icons belong to Explorer: its program
+/// icon would stand for all of them.
+fn is_explorer(path: &std::path::Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe"))
 }
 
 fn decode(bytes: &[u8]) -> Option<IconImage> {

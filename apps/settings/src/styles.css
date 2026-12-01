@@ -112,65 +112,32 @@ input:focus-visible {
 .sidebar-version { display: flex; justify-content: space-between; padding: 10px 8px 0; font-size: 11px; color: var(--text-dim); }
 .project-error { margin: 8px; color: var(--text-dim); font-size: 11px; }
 
-.traffic {
-  flex-shrink: 0;
+/* Muelle Pro: round, Material-style window buttons at the top right. */
+.window-buttons {
   display: flex;
   gap: 8px;
-  padding: 2px 6px 18px;
+  margin-inline-start: auto;
 }
 
-.light {
-  position: relative;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 0.5px solid rgba(0, 0, 0, 0.12);
+.window-button {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  border: none;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
+  color: var(--text);
+  background: var(--hover);
   cursor: pointer;
-  background-clip: padding-box;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
-.light-close {
-  background: #ff5f57;
-}
-
-.light-minimize {
-  background: #febc2e;
-}
-
-.light-zoom {
-  background: #28c840;
-}
-
-.light-close:active {
-  background: #d0433d;
-}
-
-.light-minimize:active {
-  background: #d69720;
-}
-
-.light-zoom:active {
-  background: #209e33;
-}
-
-.light-icon {
-  width: 12px;
-  height: 12px;
-  display: block;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  pointer-events: none;
-}
-
-.traffic:hover .light-icon,
-.light:hover .light-icon,
-.light:focus-visible .light-icon {
-  opacity: 1;
-}
+.window-button svg { width: 14px; height: 14px; display: block; }
+.window-button:hover { background: var(--track); }
+.window-close:hover { background: #d93a3a; color: #ffffff; }
+.window-close:active { background: #b82e2e; }
 
 .nav-item {
   display: flex;
@@ -221,7 +188,10 @@ input:focus-visible {
 }
 
 .content-title {
-  padding: 16px 24px 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 8px 24px;
   font-size: 15px;
   font-weight: 600;
 }
@@ -609,7 +579,7 @@ input:focus-visible {
 
 @media (max-width: 740px) {
   .window { grid-template-columns: 180px minmax(0, 1fr); }
-  .content-title { padding-left: 18px; padding-right: 18px; }
+  .content-title { padding-left: 18px; padding-right: 12px; }
   .content-body { padding-left: 18px; padding-right: 18px; }
   .slider { width: 210px; }
   .row-control { max-width: 70%; }
@@ -824,7 +794,7 @@ input:focus-visible {
 /* AI usage logos in the bar tile. */
 .bar-logo { width: 14px; height: 14px; }
 
-.traffic, .toggle, .slider, .preview-screen, .preview-density { direction: ltr; }
+.window-buttons, .toggle, .slider, .preview-screen, .preview-density { direction: ltr; }
 .window[dir="rtl"] .visual-legend { float: right; }
  .window[dir="rtl"] .row-hint { line-height: 1.6; }
 

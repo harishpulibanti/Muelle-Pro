@@ -1,7 +1,9 @@
-//! The control center's brightness slider: a laptop's built-in screen, read
-//! and set through WMI (`root\WMI`, `WmiMonitorBrightness`), as Windows'
-//! own quick settings do. External monitors are not reached this way; the
-//! slider then does not show.
+//! The control center's brightness slider. A laptop's built-in screen is
+//! read and set through WMI (`root\WMI`, `WmiMonitorBrightness`), as
+//! Windows' own quick settings do. Without one, external monitors are reached
+//! over DDC/CI (the monitor's own brightness, set through the display
+//! cable), all of them together; a monitor with DDC/CI switched off in its
+//! menu does not answer, and with nothing to set the slider does not show.
 //!
 //! WMI calls can take a moment, so a worker thread owns them: the UI asks
 //! for a reading or a new level and gets `message` posted back to `window`.
@@ -18,7 +20,12 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
+        Devices::Display::{
+            DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
+            GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
+        },
+        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
             Variant::VARIANT,
@@ -29,7 +36,7 @@ use windows::{
         },
         UI::WindowsAndMessaging::PostMessageW,
     },
-    core::{BSTR, Result, w},
+    core::{BOOL, BSTR, Result, w},
 };
 
 /// Not read yet, or there is no built-in screen to dim.
@@ -89,6 +96,8 @@ fn worker(level: &AtomicI16, queue: &(Mutex<Requests>, Condvar), window: isize, 
     // SAFETY: This thread stays in the multithreaded apartment for its life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut wmi: Option<IWbemServices> = None;
+    // `None` until a built-in screen has been looked for.
+    let mut built_in: Option<bool> = None;
     let (lock, wake) = queue;
     loop {
         let requests = {
@@ -106,20 +115,27 @@ fn worker(level: &AtomicI16, queue: &(Mutex<Requests>, Condvar), window: isize, 
         if wmi.is_none() {
             wmi = connect().ok();
         }
-        let Some(services) = &wmi else {
-            level.store(UNKNOWN, Ordering::Release);
-            notify(window, message);
-            continue;
+        if built_in.is_none() {
+            built_in = Some(wmi.as_ref().is_some_and(|services| read(services).is_ok()));
+        }
+        let reading = match (&wmi, built_in) {
+            (Some(services), Some(true)) => {
+                if let Some(target) = requests.level
+                    && let Err(error) = write(services, target)
+                {
+                    muelle_shell::log::line(&format!("brillo: {error}"));
+                }
+                read(services).ok()
+            }
+            _ => {
+                let monitors = Monitors::open();
+                if let Some(target) = requests.level {
+                    monitors.set(target);
+                }
+                monitors.get()
+            }
         };
-        if let Some(target) = requests.level
-            && let Err(error) = write(services, target)
-        {
-            muelle_shell::log::line(&format!("brillo: {error}"));
-        }
-        if requests.read || requests.level.is_some() {
-            let reading = read(services).map_or(UNKNOWN, i16::from);
-            level.store(reading, Ordering::Release);
-        }
+        level.store(reading.map_or(UNKNOWN, i16::from), Ordering::Release);
         notify(window, message);
     }
 }
@@ -213,5 +229,91 @@ fn write(services: &IWbemServices, percent: u8) -> Result<()> {
             None,
             None,
         )
+    }
+}
+
+/// The physical monitors behind every display, for DDC/CI; released on drop.
+struct Monitors(Vec<PHYSICAL_MONITOR>);
+
+impl Monitors {
+    fn open() -> Self {
+        unsafe extern "system" fn collect(
+            monitor: HMONITOR,
+            _: HDC,
+            _: *mut RECT,
+            data: LPARAM,
+        ) -> BOOL {
+            // SAFETY: `data` is the Vec passed below, alive for the call.
+            let found = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
+            found.push(monitor);
+            BOOL::from(true)
+        }
+        let mut displays: Vec<HMONITOR> = Vec::new();
+        // SAFETY: The callback only pushes into `displays`, alive meanwhile.
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(collect),
+                LPARAM(&raw mut displays as isize),
+            );
+        }
+        let mut monitors = Vec::new();
+        for display in displays {
+            let mut count = 0;
+            // SAFETY: A live display handle and buffers of the reported size.
+            unsafe {
+                if GetNumberOfPhysicalMonitorsFromHMONITOR(display, &mut count).is_err()
+                    || count == 0
+                {
+                    continue;
+                }
+                let mut found = vec![PHYSICAL_MONITOR::default(); count as usize];
+                if GetPhysicalMonitorsFromHMONITOR(display, &mut found).is_ok() {
+                    monitors.extend(found);
+                }
+            }
+        }
+        Self(monitors)
+    }
+
+    /// The first monitor that answers, as a percentage of its range.
+    fn get(&self) -> Option<u8> {
+        self.0.iter().find_map(|monitor| {
+            let (mut min, mut current, mut max) = (0, 0, 0);
+            // SAFETY: A physical monitor handle owned by `self`.
+            let ok = unsafe {
+                GetMonitorBrightness(monitor.hPhysicalMonitor, &mut min, &mut current, &mut max)
+            } != 0;
+            (ok && max > min)
+                .then(|| ((current.clamp(min, max) - min) * 100 / (max - min)).min(100) as u8)
+        })
+    }
+
+    fn set(&self, percent: u8) {
+        for monitor in &self.0 {
+            let (mut min, mut current, mut max) = (0, 0, 0);
+            // SAFETY: A physical monitor handle owned by `self`.
+            unsafe {
+                if GetMonitorBrightness(monitor.hPhysicalMonitor, &mut min, &mut current, &mut max)
+                    != 0
+                    && max > min
+                {
+                    let target = min + (max - min) * u32::from(percent) / 100;
+                    let _ = SetMonitorBrightness(monitor.hPhysicalMonitor, target);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Monitors {
+    fn drop(&mut self) {
+        if !self.0.is_empty() {
+            // SAFETY: Handles from GetPhysicalMonitorsFromHMONITOR, released once.
+            unsafe {
+                let _ = DestroyPhysicalMonitors(&self.0);
+            }
+        }
     }
 }

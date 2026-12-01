@@ -332,51 +332,6 @@ export function App() {
   return (
     <div className="window" lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
       <aside className="sidebar" data-tauri-drag-region>
-        <div className="traffic">
-          <button
-            type="button"
-            className="light light-close"
-            aria-label={t.close}
-            onClick={() => appWindow.close()}
-          >
-            <svg viewBox="0 0 12 12" className="light-icon" aria-hidden="true">
-              <path
-                d="M 3.5 3.5 L 8.5 8.5 M 8.5 3.5 L 3.5 8.5"
-                stroke="#4c0002"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="light light-minimize"
-            aria-label={t.minimize}
-            onClick={() => appWindow.minimize()}
-          >
-            <svg viewBox="0 0 12 12" className="light-icon" aria-hidden="true">
-              <path
-                d="M 2.5 6 L 9.5 6"
-                stroke="#995700"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="light light-zoom"
-            aria-label={t.zoom}
-            onClick={() => appWindow.toggleMaximize()}
-          >
-            <svg viewBox="0 0 12 12" className="light-icon" aria-hidden="true">
-              <path
-                d="M 9.5 2.5 L 9.5 6.5 L 5.5 2.5 Z M 2.5 9.5 L 2.5 5.5 L 6.5 9.5 Z"
-                fill="#006500"
-              />
-            </svg>
-          </button>
-        </div>
         <nav>
           {SECTIONS.map((id) => (
             <NavItem
@@ -403,7 +358,24 @@ export function App() {
 
       <main className="content">
         <header className="content-title" data-tauri-drag-region>
-          {sectionTitle(t, section)}
+          <span data-tauri-drag-region>{sectionTitle(t, section)}</span>
+          <div className="window-buttons">
+            <button type="button" className="window-button" aria-label={t.minimize} onClick={() => appWindow.minimize()}>
+              <svg viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M3 7h8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
+            <button type="button" className="window-button" aria-label={t.zoom} onClick={() => appWindow.toggleMaximize()}>
+              <svg viewBox="0 0 14 14" aria-hidden="true">
+                <rect x="3" y="3" width="8" height="8" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+            </button>
+            <button type="button" className="window-button window-close" aria-label={t.close} onClick={() => appWindow.close()}>
+              <svg viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M4 4l6 6M10 4l-6 6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
         </header>
         {showBanner && waiting ? (
           <UpdateBanner
