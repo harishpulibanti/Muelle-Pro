@@ -27,7 +27,10 @@ use windows::{
         Foundation::{HWND, LPARAM, RECT, WPARAM},
         Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
         System::{
-            Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+            Com::{
+                CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+                CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+            },
             Variant::VARIANT,
             Wmi::{
                 IWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
@@ -113,10 +116,20 @@ fn worker(level: &AtomicI16, queue: &(Mutex<Requests>, Condvar), window: isize, 
             std::mem::take(&mut *requests)
         };
         if wmi.is_none() {
-            wmi = connect().ok();
+            wmi = connect()
+                .inspect_err(|error| muelle_shell::log::line(&format!("brillo, WMI: {error}")))
+                .ok();
         }
-        if built_in.is_none() {
-            built_in = Some(wmi.as_ref().is_some_and(|services| read(services).is_ok()));
+        // Looked for again until found: WMI can be slow to answer right
+        // after sign-in.
+        if built_in != Some(true) {
+            built_in = Some(wmi.as_ref().is_some_and(|services| {
+                read(services)
+                    .inspect_err(|error| {
+                        muelle_shell::log::line(&format!("brillo, pantalla integrada: {error}"));
+                    })
+                    .is_ok()
+            }));
         }
         let reading = match (&wmi, built_in) {
             (Some(services), Some(true)) => {
@@ -152,7 +165,7 @@ fn connect() -> Result<IWbemServices> {
     // strings live for each call.
     unsafe {
         let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
-        locator.ConnectServer(
+        let services = locator.ConnectServer(
             &BSTR::from("ROOT\\WMI"),
             &BSTR::new(),
             &BSTR::new(),
@@ -160,7 +173,19 @@ fn connect() -> Result<IWbemServices> {
             0,
             &BSTR::new(),
             None,
-        )
+        )?;
+        // Without it, WMI may refuse the calls from this process.
+        CoSetProxyBlanket(
+            &services,
+            10, // RPC_C_AUTHN_WINNT
+            0,  // RPC_C_AUTHZ_NONE
+            None,
+            RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        )?;
+        Ok(services)
     }
 }
 
