@@ -784,27 +784,30 @@ struct Label {
 }
 
 impl Label {
-    /// Muelle Pro: the label over frosted glass. The desktop behind, blurred,
-    /// shows through the label's own shape (its see-through tint is the
-    /// mask), and the label is drawn on top.
+    /// Muelle Pro: the label over frosted glass: the desktop behind, blurred,
+    /// clipped to the label's rounded body (as the dock's own glass is), with
+    /// the label drawn on top.
     /// With `glass` off the label is text alone, drawn as it is.
     fn new(
         c: &windows::UI::Composition::Compositor,
         brush: &LabelBrush,
         glass: bool,
+        edge: DockEdge,
+        scale: f32,
     ) -> Result<Self> {
         let size = v2(brush.width, brush.height);
         let visual = c.CreateContainerVisual()?;
         visual.SetSize(size)?;
         let children = visual.Children()?;
+        // Frosted glass is a nicety: if it cannot be made, the label still
+        // shows, as its see-through tint alone.
         if glass {
-            let backdrop = c.CreateSpriteVisual()?;
-            backdrop.SetSize(size)?;
-            let masked = c.CreateMaskBrush()?;
-            masked.SetSource(&c.CreateHostBackdropBrush()?)?;
-            masked.SetMask(&brush.brush)?;
-            backdrop.SetBrush(&masked)?;
-            children.InsertAtTop(&backdrop)?;
+            match label_glass(c, brush, edge, scale) {
+                Ok(backdrop) => children.InsertAtTop(&backdrop)?,
+                Err(error) => {
+                    muelle_shell::log::line(&format!("cristal de la etiqueta: {error:#}"))
+                }
+            }
         }
         let text = c.CreateSpriteVisual()?;
         text.SetSize(size)?;
@@ -817,6 +820,33 @@ impl Label {
             height: brush.height,
         })
     }
+}
+
+/// The blurred desktop under a label's body: its pill, not its arrow (see
+/// `Gfx::label_brush` for the shape). A backdrop brush cannot be masked, so it
+/// is clipped to a rounded rectangle instead.
+fn label_glass(
+    c: &windows::UI::Composition::Compositor,
+    brush: &LabelBrush,
+    edge: DockEdge,
+    scale: f32,
+) -> Result<SpriteVisual> {
+    let arrow = 6.0 * scale;
+    let (x, y, w, h) = match edge {
+        DockEdge::Bottom => (0.0, 0.0, brush.width, brush.height - arrow),
+        DockEdge::Left => (arrow, 0.0, brush.width - arrow, brush.height),
+        DockEdge::Right => (0.0, 0.0, brush.width - arrow, brush.height),
+    };
+    let sprite = c.CreateSpriteVisual()?;
+    sprite.SetBrush(&c.CreateHostBackdropBrush()?)?;
+    sprite.SetSize(v2(w, h))?;
+    sprite.SetOffset(v3(x, y))?;
+    let shape = c.CreateRoundedRectangleGeometry()?;
+    shape.SetSize(v2(w, h))?;
+    let radius = 7.0 * scale;
+    shape.SetCornerRadius(v2(radius, radius))?;
+    sprite.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
+    Ok(sprite)
 }
 
 pub struct Scene {
@@ -970,14 +1000,14 @@ impl Scene {
 
             labels.push(
                 item.label
-                    .map(|label| Label::new(c, label, !gfx.text_labels()))
+                    .map(|label| Label::new(c, label, !gfx.text_labels(), frame.edge, scale))
                     .transpose()?,
             );
         }
 
         let remove_label = input
             .remove_label
-            .map(|label| Label::new(c, label, !gfx.text_labels()))
+            .map(|label| Label::new(c, label, !gfx.text_labels(), frame.edge, scale))
             .transpose()?;
         for label in labels.iter().flatten().chain(&remove_label) {
             children.InsertAtTop(&label.visual)?;
