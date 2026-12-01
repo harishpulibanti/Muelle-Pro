@@ -678,6 +678,11 @@ impl Corners {
         Ok(())
     }
 
+    /// Whether the calendar panel can show the weather.
+    pub fn shows_weather(&self) -> bool {
+        self.options.calendar
+    }
+
     /// A moment for the dock's mascot, once.
     pub fn take_cue(&mut self) -> Option<crate::mascot::Act> {
         self.cue.take()

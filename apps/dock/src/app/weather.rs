@@ -133,15 +133,57 @@ impl App {
         Demand {
             // Transient Dock interactions retain the permanent card. They pause
             // network demand, not the visual, avoiding empty slots and rebuilds.
-            visible: self.weather_visible()
-                && self.weather.card.is_some()
-                && !self.menu_open
-                && self.preview.is_none()
-                && self.group_view.is_none()
-                && self.drag.is_none()
-                && !self.drag_over,
+            // Muelle Pro: the calendar panel shows the weather too, also
+            // while the dock (and its card) is hidden.
+            visible: (self.config.weather
+                && !self.weather.sleeping
+                && self
+                    .corners
+                    .as_ref()
+                    .is_some_and(crate::corners::Corners::shows_weather))
+                || self.weather_visible()
+                    && self.weather.card.is_some()
+                    && !self.menu_open
+                    && self.preview.is_none()
+                    && self.group_view.is_none()
+                    && self.drag.is_none()
+                    && !self.drag_over,
             online: self.weather.online,
             energy_saver: self.power_seen.is_some_and(|(_, saver)| saver),
+        }
+    }
+
+    /// Muelle Pro: the weather line at the top of the calendar panel, kept
+    /// up to date whether or not the dock (and its weather card) shows.
+    fn sync_corner_weather(&mut self) {
+        let Some(corners) = &mut self.corners else {
+            return;
+        };
+        let line = self.config.weather.then(|| {
+            let text = weather::text::text(crate::strings::language());
+            let place = self
+                .config
+                .display_weather_city()
+                .map_or(text.current_location, |city| city.label.as_str());
+            match self.weather.service.cached(Instant::now()) {
+                Some(cached) => format!(
+                    "{place} {}° · {}",
+                    cached.forecast.current.temperature_c.round() as i16,
+                    text.condition(cached.forecast.current.condition)
+                ),
+                None if self.config.weather_coordinates().is_none() => {
+                    format!("{} · {}", text.location_needed, text.settings)
+                }
+                None if self.weather.failed
+                    || (self.weather.network_known && !self.weather.online) =>
+                {
+                    format!("{place} · {}", text.unavailable)
+                }
+                None => format!("{place} · {}", text.loading),
+            }
+        });
+        if let Err(error) = corners.set_weather(&self.gfx, line) {
+            muelle_shell::log::line(&format!("clima en el calendario: {error:#}"));
         }
     }
 
@@ -186,6 +228,7 @@ impl App {
                 self.weather.network_retry = None;
             }
         }
+        self.sync_corner_weather();
         if !self.weather_visible() || self.stage.is_none() {
             self.suspend_weather_view();
             return;
@@ -274,17 +317,6 @@ impl App {
             } else {
                 text.current_location
             };
-            if let Some(corners) = &mut self.corners {
-                let line = cached
-                    .as_ref()
-                    .map(|_| match self.config.display_weather_city() {
-                        Some(city) => format!("{} {degrees} · {title}", city.label),
-                        None => format!("{degrees} · {title}"),
-                    });
-                if let Err(error) = corners.set_weather(&self.gfx, line) {
-                    muelle_shell::log::line(&format!("clima en el calendario: {error:#}"));
-                }
-            }
             let model = Model {
                 degrees,
                 title: title.to_owned(),
