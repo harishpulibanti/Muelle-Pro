@@ -45,6 +45,8 @@ body,
   color: var(--text);
   user-select: none;
   overflow: hidden;
+  /* Never scrolled, even by focus: only .content-body scrolls. */
+  overflow: clip;
 }
 
 button {
@@ -572,6 +574,9 @@ input:focus-visible {
 }
 
 .segment {
+  /* Holds its hidden radio: placed against the window instead, a low row's
+     radio fell below the bottom edge and focusing it scrolled the whole page. */
+  position: relative;
   cursor: default;
   padding: 5px 9px;
   border-radius: 5px;
