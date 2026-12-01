@@ -151,6 +151,9 @@ pub struct Gfx {
     on_error: Option<fn(&anyhow::Error)>,
     /// Muelle Pro: app-name labels as text alone, without their glass pill.
     text_labels: std::cell::Cell<bool>,
+    /// Muelle Pro: one backdrop brush shared by every label's glass, so a
+    /// redraw of the dock does not ask DWM for dozens of new ones.
+    label_backdrop: std::cell::RefCell<Option<windows::UI::Composition::CompositionBackdropBrush>>,
 }
 
 impl Gfx {
@@ -197,6 +200,7 @@ impl Gfx {
             dwrite: unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? },
             on_error: None,
             text_labels: std::cell::Cell::new(false),
+            label_backdrop: std::cell::RefCell::new(None),
         })
     }
 
@@ -208,6 +212,17 @@ impl Gfx {
 
     pub fn text_labels(&self) -> bool {
         self.text_labels.get()
+    }
+
+    /// The backdrop brush the labels' glass shares; made on first use.
+    pub fn label_backdrop(&self) -> Result<windows::UI::Composition::CompositionBackdropBrush> {
+        let mut slot = self.label_backdrop.borrow_mut();
+        if let Some(brush) = slot.as_ref() {
+            return Ok(brush.clone());
+        }
+        let brush = self.compositor.CreateHostBackdropBrush()?;
+        *slot = Some(brush.clone());
+        Ok(brush)
     }
 
     pub fn with_error_handler(mut self, handler: fn(&anyhow::Error)) -> Self {

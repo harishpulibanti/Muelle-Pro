@@ -791,7 +791,7 @@ impl Label {
     fn new(
         c: &windows::UI::Composition::Compositor,
         brush: &LabelBrush,
-        glass: bool,
+        glass: Option<&windows::UI::Composition::CompositionBackdropBrush>,
         edge: DockEdge,
         scale: f32,
     ) -> Result<Self> {
@@ -801,8 +801,8 @@ impl Label {
         let children = visual.Children()?;
         // Frosted glass is a nicety: if it cannot be made, the label still
         // shows, as its see-through tint alone.
-        if glass {
-            match label_glass(c, brush, edge, scale) {
+        if let Some(backdrop) = glass {
+            match label_glass(c, brush, backdrop, edge, scale) {
                 Ok(backdrop) => children.InsertAtTop(&backdrop)?,
                 Err(error) => {
                     muelle_shell::log::line(&format!("cristal de la etiqueta: {error:#}"))
@@ -828,6 +828,7 @@ impl Label {
 fn label_glass(
     c: &windows::UI::Composition::Compositor,
     brush: &LabelBrush,
+    backdrop: &windows::UI::Composition::CompositionBackdropBrush,
     edge: DockEdge,
     scale: f32,
 ) -> Result<SpriteVisual> {
@@ -838,7 +839,7 @@ fn label_glass(
         DockEdge::Right => (0.0, 0.0, brush.width - arrow, brush.height),
     };
     let sprite = c.CreateSpriteVisual()?;
-    sprite.SetBrush(&c.CreateHostBackdropBrush()?)?;
+    sprite.SetBrush(backdrop)?;
     sprite.SetSize(v2(w, h))?;
     sprite.SetOffset(v3(x, y))?;
     let shape = c.CreateRoundedRectangleGeometry()?;
@@ -904,6 +905,16 @@ impl Scene {
 
     pub fn build(gfx: &Gfx, input: &SceneInput<'_>) -> Result<Self> {
         let c = &gfx.compositor;
+        // Muelle Pro: frosted labels share one backdrop brush; text-only labels have none.
+        let label_backdrop = if gfx.text_labels() {
+            None
+        } else {
+            gfx.label_backdrop()
+                .inspect_err(|error| {
+                    muelle_shell::log::line(&format!("cristal de las etiquetas: {error:#}"))
+                })
+                .ok()
+        };
         let SceneInput {
             layout,
             theme,
@@ -1000,14 +1011,14 @@ impl Scene {
 
             labels.push(
                 item.label
-                    .map(|label| Label::new(c, label, !gfx.text_labels(), frame.edge, scale))
+                    .map(|label| Label::new(c, label, label_backdrop.as_ref(), frame.edge, scale))
                     .transpose()?,
             );
         }
 
         let remove_label = input
             .remove_label
-            .map(|label| Label::new(c, label, !gfx.text_labels(), frame.edge, scale))
+            .map(|label| Label::new(c, label, label_backdrop.as_ref(), frame.edge, scale))
             .transpose()?;
         for label in labels.iter().flatten().chain(&remove_label) {
             children.InsertAtTop(&label.visual)?;

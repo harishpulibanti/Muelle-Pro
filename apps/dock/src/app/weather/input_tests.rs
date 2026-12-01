@@ -87,6 +87,7 @@ fn mount(app: &mut App, edge: DockEdge) -> Result<(POINT, POINT)> {
             max_scale: 1.6,
             indicators: false,
             weather: true,
+            text_labels: false,
             entries: Vec::new(),
         },
         window_zone: zone,

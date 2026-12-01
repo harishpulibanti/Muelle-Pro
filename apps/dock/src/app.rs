@@ -496,6 +496,9 @@ enum MenuTarget {
 struct Asset {
     icon: Option<CompositionSurfaceBrush>,
     label: Option<LabelBrush>,
+    /// Muelle Pro: the label's words, so its look can change without
+    /// drawing the icon again.
+    text: String,
     /// A group's apps when its tile was drawn; empty for anything else.
     drawn_for: Vec<String>,
 }
@@ -572,6 +575,8 @@ struct StageKey {
     max_scale: f32,
     indicators: bool,
     weather: bool,
+    /// Muelle Pro: labels drawn as text alone.
+    text_labels: bool,
     entries: Vec<Entry>,
 }
 
@@ -730,6 +735,8 @@ pub(crate) struct App {
     assets_for: Option<(f32, crate::appearance::Look, u32, DockEdge)>,
     placeholder: Option<CompositionSurfaceBrush>,
     remove_label: Option<LabelBrush>,
+    /// Muelle Pro: the label look the cached labels were drawn with.
+    labels_text_only: bool,
     config: Config,
     /// 0 = shown, 1 = hidden (auto-hide).
     slide: Spring,

@@ -27,6 +27,18 @@ impl App {
             self.placeholder = None;
             self.assets_for = Some((scale, look, wanted, edge));
         }
+        if self.labels_text_only != self.gfx.text_labels() {
+            // Muelle Pro: only the labels' look changed: redraw them, keep the icons.
+            self.labels_text_only = self.gfx.text_labels();
+            for (id, asset) in &mut self.assets {
+                asset.label = self
+                    .gfx
+                    .label_brush(&asset.text, scale, light, edge)
+                    .inspect_err(|error| eprintln!("muelle: etiqueta de `{id}`: {error:#}"))
+                    .ok();
+            }
+            self.remove_label = None;
+        }
         if self.remove_label.is_none() {
             self.remove_label = self.gfx.label_brush(text().remove, scale, light, edge).ok();
         }
@@ -76,14 +88,10 @@ impl App {
                             .map_or_else(|| fallback_name(member), |visual| visual.name.clone())
                     })
                     .collect();
+                let text = shorten(&names.join(", "), GROUP_LABEL_CHARS);
                 let label = self
                     .gfx
-                    .label_brush(
-                        &shorten(&names.join(", "), GROUP_LABEL_CHARS),
-                        scale,
-                        light,
-                        edge,
-                    )
+                    .label_brush(&text, scale, light, edge)
                     .inspect_err(|error| eprintln!("muelle: etiqueta del grupo `{id}`: {error:#}"))
                     .ok();
                 self.assets.insert(
@@ -91,6 +99,7 @@ impl App {
                     Asset {
                         icon,
                         label,
+                        text,
                         drawn_for: entry.members.clone(),
                     },
                 );
@@ -121,6 +130,7 @@ impl App {
                     Asset {
                         icon: None,
                         label,
+                        text: title,
                         drawn_for: Vec::new(),
                     },
                 );
@@ -134,6 +144,7 @@ impl App {
                     Asset {
                         icon,
                         label,
+                        text: text().start.to_string(),
                         drawn_for: Vec::new(),
                     },
                 );
@@ -161,6 +172,7 @@ impl App {
                 Asset {
                     icon,
                     label,
+                    text: name,
                     drawn_for: Vec::new(),
                 },
             );

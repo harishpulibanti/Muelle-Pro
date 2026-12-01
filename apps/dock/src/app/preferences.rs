@@ -179,8 +179,8 @@ impl App {
         }
         if config.dock_label_text_only != self.gfx.text_labels() {
             // Muelle Pro: the app-name labels' look changed: draw them again.
+            // `prepare_assets` sees the change and redraws only the labels.
             self.gfx.set_text_labels(config.dock_label_text_only);
-            self.assets_for = None;
         }
         // The dock and the menu bar key their looks on it: `refresh` redraws both.
         crate::appearance::set(config.appearance);

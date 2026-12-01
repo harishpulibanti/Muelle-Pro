@@ -254,6 +254,7 @@ pub fn run() -> Result<()> {
             assets_for: None,
             placeholder: None,
             remove_label: None,
+            labels_text_only: false,
             config,
             slide: Spring::at(if auto_hide { 1.0 } else { 0.0 }, slide_omega),
             press: None,

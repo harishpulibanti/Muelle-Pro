@@ -95,6 +95,7 @@ impl Fixture {
             assets_for: None,
             placeholder: None,
             remove_label: None,
+            labels_text_only: false,
             config,
             slide: Spring::at(0.0, 24.0),
             press: None,
