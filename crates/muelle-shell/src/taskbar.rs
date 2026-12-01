@@ -19,7 +19,7 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, WPARAM},
         UI::{
-            Controls::TTM_POP,
+            Controls::{TTM_ACTIVATE, TTM_POP},
             Shell::{ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage},
             WindowsAndMessaging::{
                 FindWindowExW, FindWindowW, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor,
@@ -132,9 +132,10 @@ pub fn give_back() -> bool {
             return original.is_none();
         }
         let mut restored = true;
-        for hwnd in bars {
+        for &hwnd in &bars {
             restored &= set_ghost(hwnd, false);
         }
+        set_taskbar_tooltips(&bars, true);
         if let Some(original) = original {
             restored &= set_autohide(original);
         }
@@ -207,6 +208,11 @@ fn hidden_root(hwnd: HWND, bars: &[HWND]) -> Option<HWND> {
 /// Dismisses residual native tooltips owned by a taskbar Muelle has hidden.
 /// Called on Dock entry, never per mouse move/frame. Leaves all other apps'
 /// tooltips and the notification-area flyout alone; no synchronous Explorer call.
+///
+/// Muelle Pro also switches those tooltips off: the hidden taskbar still
+/// slides up under the pointer at the bottom edge, and its Start button's
+/// "Start" tooltip flashed over the dock each time it was revealed. They
+/// are switched back on when the taskbar is given back.
 pub fn dismiss_hidden_tooltips() {
     dismiss_taskbar_tooltips(&taskbars());
 }
@@ -215,23 +221,42 @@ fn dismiss_taskbar_tooltips(bars: &[HWND]) {
     if !bars.iter().any(|&bar| is_ghosted(bar)) {
         return;
     }
+    set_taskbar_tooltips(bars, false);
+}
+
+/// Switches the native tooltips of the taskbars' controls on or off; off also
+/// closes one already showing.
+fn set_taskbar_tooltips(bars: &[HWND], active: bool) {
     // SAFETY: Read-only class/owner/PID checks, then a pointer-free asynchronous
     // standard control message. No injection, remote memory or focus changes.
     unsafe {
         let mut previous = None;
         while let Ok(tip) = FindWindowExW(None, previous, w!("tooltips_class32"), None) {
             previous = Some(tip);
-            let Some(bar) = GetWindow(tip, GW_OWNER)
-                .ok()
-                .and_then(|owner| hidden_root(owner, bars))
-            else {
+            let Some(bar) = GetWindow(tip, GW_OWNER).ok().and_then(|owner| {
+                if active {
+                    // Given back: every taskbar's, ghosted or not any more.
+                    let root = GetAncestor(owner, GA_ROOT);
+                    bars.contains(&root).then_some(root)
+                } else {
+                    hidden_root(owner, bars)
+                }
+            }) else {
                 continue;
             };
             let (mut bar_pid, mut tip_pid) = (0, 0);
             GetWindowThreadProcessId(bar, Some(&mut bar_pid));
             GetWindowThreadProcessId(tip, Some(&mut tip_pid));
             if bar_pid != 0 && bar_pid == tip_pid {
-                let _ = PostMessageW(Some(tip), TTM_POP, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(tip),
+                    TTM_ACTIVATE,
+                    WPARAM(usize::from(active)),
+                    LPARAM(0),
+                );
+                if !active {
+                    let _ = PostMessageW(Some(tip), TTM_POP, WPARAM(0), LPARAM(0));
+                }
             }
         }
     }

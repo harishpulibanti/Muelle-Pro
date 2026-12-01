@@ -558,6 +558,8 @@ impl Corners {
             SetTimer(Some(corners.left.hwnd), CLOCK_TIMER, 1_000, None);
         }
         corners.set_options(gfx, options)?;
+        // The hidden taskbar's tooltips ("Start") stay off from the start.
+        muelle_shell::taskbar::dismiss_hidden_tooltips();
         Ok(corners)
     }
 
