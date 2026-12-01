@@ -168,8 +168,6 @@ enum Hit {
     Month(i32),
     Slider(Slider),
     TrayIcon(u64),
-    /// Windows' setting for which icons show on the taskbar.
-    TrayIcons,
     Media(MediaButton),
 }
 
@@ -702,39 +700,48 @@ impl Corners {
         let bottom = self.screen.bottom - self.px(BOTTOM_GAP);
         let top = bottom - self.px(height);
 
-        // Left: time and date.
-        let time = now.format("%-I:%M %p").to_string();
-        let date = now.format("%a, %-d %b").to_string();
-        let canvas_width = {
-            let time_w = gfx
-                .text_brush_sized(&time, scale, 14.0, true, palette.ink)?
-                .width;
-            let date_w = gfx
-                .text_brush_sized(&date, scale, 12.0, false, palette.ink)?
-                .width;
-            18.0 + time_w.max(date_w) / scale + 18.0
-        };
-        let rect = RECT {
-            left: self.screen.left + self.px(SIDE_GAP),
-            top,
-            right: self.screen.left + self.px(SIDE_GAP + canvas_width),
-            bottom,
-        };
+        // Left: a clock with its hour in red, the day and date beside it,
+        // and the input language at the far end. Drawn once the right
+        // pill's width is known: both pills are as wide as the wider one.
         let open = self.panel.as_ref().map(|panel| panel.kind);
-        if self.options.calendar {
-            let canvas = Canvas::new(gfx, &self.left.root, scale)?;
-            pill_glass(
-                &canvas,
-                &theme,
-                canvas_width,
-                height,
-                open == Some(Kind::Calendar),
-            )?;
-            canvas.text(&time, 18.0, 7.0, 14.0, true, palette.ink, 1.0)?;
-            canvas.text(&date, 18.0, 25.0, 12.0, false, palette.ink, 0.75)?;
-        }
-        // Also where the calendar opens from when the pill is off.
-        self.left.rect = rect;
+        let hour_ink = if theme.light {
+            Ink::RedOnLight
+        } else {
+            Ink::RedOnDark
+        };
+        let hour_label =
+            gfx.text_brush_sized(&now.format("%-I").to_string(), scale, 26.0, true, hour_ink)?;
+        let minutes_label = gfx.text_brush_sized(
+            &now.format(":%M").to_string(),
+            scale,
+            26.0,
+            true,
+            palette.ink,
+        )?;
+        let day_label = gfx.text_brush_sized(
+            &now.format("%a").to_string(),
+            scale,
+            13.0,
+            true,
+            palette.ink,
+        )?;
+        let date_label = gfx.text_brush_sized(
+            &now.format("%-d %b · %p").to_string(),
+            scale,
+            12.0,
+            false,
+            palette.ink,
+        )?;
+        let language_label = match &self.language {
+            Some(code) => Some(gfx.text_brush_sized(code, scale, 12.0, true, palette.ink)?),
+            None => None,
+        };
+        let clock_w = (hour_label.width + minutes_label.width) / scale;
+        let dates_w = day_label.width.max(date_label.width) / scale;
+        let language_w = language_label
+            .as_ref()
+            .map_or(0.0, |label| 14.0 + label.width / scale + 18.0);
+        let left_natural = 20.0 + clock_w + 14.0 + dates_w + language_w + 18.0;
 
         // Right: focus timer, Wi-Fi, volume, battery.
         let battery = system::battery();
@@ -758,13 +765,6 @@ impl Corners {
         if !privacy_glyphs.is_empty() {
             items.push(privacy_glyphs.len() as f32 * 22.0 + 6.0);
         }
-        let language_label = match &self.language {
-            Some(code) => Some(gfx.text_brush_sized(code, scale, 12.0, true, palette.ink)?),
-            None => None,
-        };
-        if let Some(label) = &language_label {
-            items.push(label.width / scale);
-        }
         items.push(22.0); // network
         items.push(22.0); // volume
         let battery_text = battery.map(|battery| format!("{}%", battery.percent));
@@ -778,8 +778,9 @@ impl Corners {
         let gap = 12.0;
         // The bell, after a divider: Windows' notifications open above it.
         let bell = 1.0 + gap + 22.0;
-        let width =
+        let natural =
             18.0 * 2.0 + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0) + gap + bell;
+        let width = natural.max(left_natural);
         self.bell_from = width - 18.0 - bell + 1.0;
         let right_rect = RECT {
             left: self.screen.right - self.px(SIDE_GAP + width),
@@ -790,7 +791,8 @@ impl Corners {
         {
             let canvas = Canvas::new(gfx, &self.right.root, scale)?;
             pill_glass(&canvas, &theme, width, height, open == Some(Kind::Control))?;
-            let mut x = 18.0;
+            // The content keeps to the right, by the bell.
+            let mut x = width - natural + 18.0;
             if let Some(label) = &focus_label {
                 let chip = label.width / scale + 30.0;
                 canvas.rect(x, 11.0, chip, 26.0, 13.0, rgba(224, 105, 63, 255))?;
@@ -811,10 +813,6 @@ impl Corners {
                     canvas.glyph(*glyph, cx, height / 2.0, 0.75, Ink::Light, 1.0)?;
                 }
                 x += chip + gap;
-            }
-            if let Some(label) = &language_label {
-                canvas.label(label, x, height / 2.0 - label.height / scale / 2.0, 0.85)?;
-                x += label.width / scale + gap;
             }
             match self.network {
                 Network::Wifi { bars, has_internet } => {
@@ -861,6 +859,41 @@ impl Corners {
             )?;
         }
         self.right.rect = right_rect;
+
+        let rect = RECT {
+            left: self.screen.left + self.px(SIDE_GAP),
+            top,
+            right: self.screen.left + self.px(SIDE_GAP + width),
+            bottom,
+        };
+        if self.options.calendar {
+            let canvas = Canvas::new(gfx, &self.left.root, scale)?;
+            pill_glass(&canvas, &theme, width, height, open == Some(Kind::Calendar))?;
+            let clock_y = height / 2.0 - hour_label.height / scale / 2.0;
+            canvas.label(&hour_label, 20.0, clock_y, 1.0)?;
+            canvas.label(
+                &minutes_label,
+                20.0 + hour_label.width / scale,
+                clock_y,
+                1.0,
+            )?;
+            let dates_x = 20.0 + clock_w + 14.0;
+            canvas.label(&day_label, dates_x, 7.0, 1.0)?;
+            canvas.label(&date_label, dates_x, 25.0, 0.75)?;
+            if let Some(label) = &language_label {
+                let chip = label.width / scale + 18.0;
+                let chip_x = width - 18.0 - chip;
+                canvas.rect(chip_x, 11.0, chip, 26.0, 13.0, palette.button)?;
+                canvas.label(
+                    label,
+                    chip_x + 9.0,
+                    height / 2.0 - label.height / scale / 2.0,
+                    1.0,
+                )?;
+            }
+        }
+        // Also where the calendar opens from when the pill is off.
+        self.left.rect = rect;
 
         // The tray button, left of the status pill.
         let side = self.px(height);
@@ -1104,7 +1137,7 @@ impl Corners {
             match kind {
                 Kind::Control => self.draw_control(&canvas, &mut panel, width)?,
                 Kind::Calendar => self.draw_calendar(&canvas, &mut panel, width)?,
-                Kind::Tray => self.draw_tray(gfx, &canvas, &mut panel, width)?,
+                Kind::Tray => self.draw_tray(gfx, &canvas, &mut panel)?,
             }
         };
         let room = SHADOW_ROOM;
@@ -1589,52 +1622,27 @@ impl Corners {
             .unwrap_or_default()
     }
 
-    fn draw_tray(
-        &self,
-        gfx: &Gfx,
-        canvas: &Canvas<'_>,
-        panel: &mut Panel,
-        width: f32,
-    ) -> Result<f32> {
+    fn draw_tray(&self, gfx: &Gfx, canvas: &Canvas<'_>, panel: &mut Panel) -> Result<f32> {
         let icons = self.tray_icons();
         let palette = self.palette();
-        // Only the icons Windows shows on the taskbar can be reached; the
-        // rest are chosen in Windows' taskbar settings.
-        let choose = |canvas: &Canvas<'_>, panel: &mut Panel, y: f32| -> Result<f32> {
-            let area = Area::new(TRAY_PADDING, y, width - TRAY_PADDING * 2.0, 40.0);
-            canvas.rect(area.x, area.y, area.w, area.h, 14.0, palette.button)?;
-            canvas.glyph(GEAR, area.x + 20.0, area.y + 20.0, 0.85, palette.ink, 0.85)?;
-            canvas.text(
-                "Choose icons",
-                area.x + 38.0,
-                area.y + 11.0,
-                13.0,
-                true,
-                palette.ink,
-                0.9,
-            )?;
-            panel.hits.push((area, Hit::TrayIcons));
-            Ok(y + 40.0)
-        };
         if icons.is_empty() {
             canvas.text(
-                "No icons shown on the taskbar",
+                "No tray icons",
                 TRAY_PADDING + 4.0,
-                TRAY_PADDING,
+                TRAY_PADDING + 2.0,
                 13.0,
                 false,
                 palette.ink,
                 0.75,
             )?;
-            let bottom = choose(canvas, panel, TRAY_PADDING + 26.0)?;
-            return Ok(bottom + TRAY_PADDING);
+            return Ok(TRAY_PADDING * 2.0 + 20.0);
         }
         let side = (20.0 * self.panel_scale()).round() as u32;
         for (index, icon) in icons.iter().enumerate() {
             let (column, row) = ((index % TRAY_COLUMNS) as f32, (index / TRAY_COLUMNS) as f32);
             let x = TRAY_PADDING + column * (TRAY_CELL + TRAY_GAP);
             let y = TRAY_PADDING + row * (TRAY_CELL + TRAY_GAP);
-            canvas.rect(x, y, TRAY_CELL, TRAY_CELL, 14.0, self.palette().button)?;
+            canvas.rect(x, y, TRAY_CELL, TRAY_CELL, 14.0, palette.button)?;
             let brush = gfx.icon_brush(&icon.image, side)?;
             canvas.brush(
                 &brush.cast()?,
@@ -1649,9 +1657,7 @@ impl Corners {
             ));
         }
         let rows = icons.len().div_ceil(TRAY_COLUMNS) as f32;
-        let grid = TRAY_PADDING + rows * TRAY_CELL + (rows - 1.0) * TRAY_GAP;
-        let bottom = choose(canvas, panel, grid + 10.0)?;
-        Ok(bottom + TRAY_PADDING)
+        Ok(TRAY_PADDING * 2.0 + rows * TRAY_CELL + (rows - 1.0) * TRAY_GAP)
     }
 
     /* ------------------------------------------------------------ input */
@@ -1912,10 +1918,6 @@ impl Corners {
             Hit::Screenshot => {
                 self.close_panel();
                 let _ = launcher::open("ms-screenclip:");
-            }
-            Hit::TrayIcons => {
-                self.close_panel();
-                let _ = launcher::open("ms-settings:taskbar");
             }
             Hit::Switch(switch) => {
                 if switch == Switch::Airplane {

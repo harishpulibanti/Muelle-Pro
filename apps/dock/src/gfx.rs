@@ -1650,6 +1650,10 @@ pub enum Ink {
     Dark,
     /// Light content for a dark bar.
     Light,
+    /// Muelle Pro's red clock hour on a dark pill.
+    RedOnDark,
+    /// Muelle Pro's red clock hour on a light pill.
+    RedOnLight,
 }
 
 impl Ink {
@@ -1657,6 +1661,8 @@ impl Ink {
         match self {
             Self::Dark => rgb(0.0, 0.0, 0.0, 0.86),
             Self::Light => rgb(1.0, 1.0, 1.0, 0.94),
+            Self::RedOnDark => rgb(1.0, 0.302, 0.369, 1.0),
+            Self::RedOnLight => rgb(0.827, 0.125, 0.227, 1.0),
         }
     }
 
@@ -1664,6 +1670,8 @@ impl Ink {
         match self {
             Self::Dark => rgb(0.0, 0.0, 0.0, 0.5),
             Self::Light => rgb(1.0, 1.0, 1.0, 0.55),
+            Self::RedOnDark => rgb(1.0, 0.302, 0.369, 0.6),
+            Self::RedOnLight => rgb(0.827, 0.125, 0.227, 0.6),
         }
     }
 }
