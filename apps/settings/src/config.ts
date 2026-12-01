@@ -68,6 +68,8 @@ export interface Config {
   cornerShortcuts?: boolean;
   /** Muelle Pro: the size of the corners' panels. */
   cornerPanelSize?: CornerPanelSize;
+  /** Muelle Pro: dock labels as text alone, without their glass pill. */
+  dockLabelTextOnly?: boolean;
   showIndicators: boolean;
   showRecents: boolean;
   bounceOnOpen: boolean;

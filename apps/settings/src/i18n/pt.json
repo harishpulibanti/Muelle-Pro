@@ -227,5 +227,8 @@
   "cornersPanelSmall": "Pequeno",
   "cornersPanelMedium": "Médio",
   "cornersPanelLarge": "Grande",
-  "cornersHidingHint": "As pílulas se ocultam e aparecem conforme a opção de ocultar do dock."
+  "cornersHidingHint": "As pílulas se ocultam e aparecem conforme a opção de ocultar do dock.",
+  "dockLabelStyle": "Rótulos dos apps",
+  "dockLabelGlass": "Vidro fosco",
+  "dockLabelText": "Só texto"
 }

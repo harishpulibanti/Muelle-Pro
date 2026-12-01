@@ -227,5 +227,8 @@
   "cornersPanelSmall": "ছোট",
   "cornersPanelMedium": "মাঝারি",
   "cornersPanelLarge": "বড়",
-  "cornersHidingHint": "ডকের লুকানোর সেটিং অনুযায়ী পিলগুলো লুকায় ও দেখায়।"
+  "cornersHidingHint": "ডকের লুকানোর সেটিং অনুযায়ী পিলগুলো লুকায় ও দেখায়।",
+  "dockLabelStyle": "অ্যাপের নামের লেবেল",
+  "dockLabelGlass": "ঘষা কাচ",
+  "dockLabelText": "শুধু লেখা"
 }

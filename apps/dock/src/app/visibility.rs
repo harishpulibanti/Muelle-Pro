@@ -453,8 +453,15 @@ impl App {
                 tracker::foreground_is_fullscreen(dock.screen)
             }
         });
+        // Intelligent hiding of the pills: where the app window in front is.
+        let front_rect = (self.config.smart_hide
+            && self.windows.iter().any(|window| window.hwnd == front))
+        .then(|| tracker::visible_rect(front))
+        .flatten();
         if let Some(corners) = &mut self.corners
-            && let Err(error) = corners.set_visible(&self.gfx, !bar_fullscreen)
+            && let Err(error) = corners
+                .set_visible(&self.gfx, !bar_fullscreen)
+                .and_then(|()| corners.set_covered(front_rect))
         {
             crate::recovery::graphics_error(&error);
             muelle_shell::log::line(&format!("visibilidad de las esquinas: {error:#}"));

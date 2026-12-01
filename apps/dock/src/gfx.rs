@@ -149,6 +149,8 @@ pub struct Gfx {
     _d2d: ID2D1Device,
     dwrite: IDWriteFactory,
     on_error: Option<fn(&anyhow::Error)>,
+    /// Muelle Pro: app-name labels as text alone, without their glass pill.
+    text_labels: std::cell::Cell<bool>,
 }
 
 impl Gfx {
@@ -194,7 +196,18 @@ impl Gfx {
             _d2d: d2d,
             dwrite: unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? },
             on_error: None,
+            text_labels: std::cell::Cell::new(false),
         })
+    }
+
+    /// Muelle Pro: draws app-name labels as text alone (`true`) or as frosted
+    /// glass pills (`false`).
+    pub fn set_text_labels(&self, text: bool) {
+        self.text_labels.set(text);
+    }
+
+    pub fn text_labels(&self) -> bool {
+        self.text_labels.get()
     }
 
     pub fn with_error_handler(mut self, handler: fn(&anyhow::Error)) -> Self {
@@ -469,7 +482,7 @@ impl Gfx {
         })
     }
 
-    /// Creates an app-name label: a dark pill (light in light theme) with an
+    /// Creates an app-name label: a dark glass pill (light in light theme) with an
     /// arrow pointing at the icon: down on a bottom dock, toward the screen
     /// edge on a side dock (the label sits beside the icon there).
     pub fn label_brush(
@@ -480,10 +493,12 @@ impl Gfx {
         edge: DockEdge,
     ) -> Result<LabelBrush> {
         let (pad_x, pad_y, arrow) = (11.0 * scale, 5.0 * scale, 6.0 * scale);
+        // Muelle Pro: a see-through tint; the dock lays its frosted glass
+        // under it (scene::Label), so the label reads as glass, not a card.
         let (fill, ink) = if light {
-            (rgb(0.96, 0.96, 0.97, 0.92), rgb(0.0, 0.0, 0.0, 0.88))
+            (rgb(0.97, 0.97, 0.98, 0.58), rgb(0.0, 0.0, 0.0, 0.9))
         } else {
-            (rgb(0.13, 0.13, 0.14, 0.86), rgb(1.0, 1.0, 1.0, 0.95))
+            (rgb(0.12, 0.12, 0.14, 0.52), rgb(1.0, 1.0, 1.0, 0.96))
         };
 
         let utf16: Vec<u16> = text.encode_utf16().collect();
@@ -546,8 +561,38 @@ impl Gfx {
                 radiusX: 7.0 * scale,
                 radiusY: 7.0 * scale,
             };
+            let text_only = self.text_labels.get();
             // SAFETY: All created objects remain alive until the end of the block.
             unsafe {
+                if text_only {
+                    // Text alone: a thin halo of the opposite color keeps it
+                    // readable over any wallpaper or window.
+                    let halo = if light {
+                        rgb(1.0, 1.0, 1.0, 0.7)
+                    } else {
+                        rgb(0.0, 0.0, 0.0, 0.6)
+                    };
+                    let halo = dc.CreateSolidColorBrush(&halo, None)?;
+                    let ink = dc.CreateSolidColorBrush(&ink, None)?;
+                    let origin = Vector2 {
+                        X: body_left + pad_x,
+                        Y: pad_y,
+                    };
+                    let step = scale.max(1.0);
+                    for (dx, dy) in [(-step, 0.0), (step, 0.0), (0.0, -step), (0.0, step)] {
+                        dc.DrawTextLayout(
+                            Vector2 {
+                                X: origin.X + dx,
+                                Y: origin.Y + dy,
+                            },
+                            &layout,
+                            &halo,
+                            D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        );
+                    }
+                    dc.DrawTextLayout(origin, &layout, &ink, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    return Ok(());
+                }
                 let fill = dc.CreateSolidColorBrush(&fill, None)?;
                 dc.FillRoundedRectangle(&body, &fill);
 

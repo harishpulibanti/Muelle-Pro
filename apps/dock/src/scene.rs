@@ -778,16 +778,38 @@ pub struct Frame<'a> {
 }
 
 struct Label {
-    visual: SpriteVisual,
+    visual: ContainerVisual,
     width: f32,
     height: f32,
 }
 
 impl Label {
-    fn new(c: &windows::UI::Composition::Compositor, brush: &LabelBrush) -> Result<Self> {
-        let visual = c.CreateSpriteVisual()?;
-        visual.SetSize(v2(brush.width, brush.height))?;
-        visual.SetBrush(&brush.brush)?;
+    /// Muelle Pro: the label over frosted glass. The desktop behind, blurred,
+    /// shows through the label's own shape (its see-through tint is the
+    /// mask), and the label is drawn on top.
+    /// With `glass` off the label is text alone, drawn as it is.
+    fn new(
+        c: &windows::UI::Composition::Compositor,
+        brush: &LabelBrush,
+        glass: bool,
+    ) -> Result<Self> {
+        let size = v2(brush.width, brush.height);
+        let visual = c.CreateContainerVisual()?;
+        visual.SetSize(size)?;
+        let children = visual.Children()?;
+        if glass {
+            let backdrop = c.CreateSpriteVisual()?;
+            backdrop.SetSize(size)?;
+            let masked = c.CreateMaskBrush()?;
+            masked.SetSource(&c.CreateHostBackdropBrush()?)?;
+            masked.SetMask(&brush.brush)?;
+            backdrop.SetBrush(&masked)?;
+            children.InsertAtTop(&backdrop)?;
+        }
+        let text = c.CreateSpriteVisual()?;
+        text.SetSize(size)?;
+        text.SetBrush(&brush.brush)?;
+        children.InsertAtTop(&text)?;
         visual.SetIsVisible(false)?;
         Ok(Self {
             visual,
@@ -946,12 +968,16 @@ impl Scene {
                 None
             });
 
-            labels.push(item.label.map(|label| Label::new(c, label)).transpose()?);
+            labels.push(
+                item.label
+                    .map(|label| Label::new(c, label, !gfx.text_labels()))
+                    .transpose()?,
+            );
         }
 
         let remove_label = input
             .remove_label
-            .map(|label| Label::new(c, label))
+            .map(|label| Label::new(c, label, !gfx.text_labels()))
             .transpose()?;
         for label in labels.iter().flatten().chain(&remove_label) {
             children.InsertAtTop(&label.visual)?;

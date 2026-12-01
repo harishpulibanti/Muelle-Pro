@@ -177,6 +177,11 @@ impl App {
             // Labels are drawn text: redraw them in the new language.
             self.assets_for = None;
         }
+        if config.dock_label_text_only != self.gfx.text_labels() {
+            // Muelle Pro: the app-name labels' look changed: draw them again.
+            self.gfx.set_text_labels(config.dock_label_text_only);
+            self.assets_for = None;
+        }
         // The dock and the menu bar key their looks on it: `refresh` redraws both.
         crate::appearance::set(config.appearance);
         crate::appearance::set_menu_bar(config.menu_bar_appearance);
@@ -331,7 +336,8 @@ impl App {
             shortcuts: self.config.corner_shortcuts,
             music: self.config.menu_bar_music,
             usage: self.config.ai_usage,
-            auto_hide: self.config.hides_automatically(),
+            auto_hide: self.config.auto_hide,
+            intelligent: !self.config.auto_hide && self.config.smart_hide,
             panel_size: self.config.corner_panel_size.factor(),
         };
         if self.corners.is_none() {

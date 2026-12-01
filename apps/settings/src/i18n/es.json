@@ -227,5 +227,8 @@
   "cornersPanelSmall": "Pequeño",
   "cornersPanelMedium": "Mediano",
   "cornersPanelLarge": "Grande",
-  "cornersHidingHint": "Las píldoras se ocultan y aparecen según el ajuste de ocultación del dock."
+  "cornersHidingHint": "Las píldoras se ocultan y aparecen según el ajuste de ocultación del dock.",
+  "dockLabelStyle": "Etiquetas de apps",
+  "dockLabelGlass": "Cristal esmerilado",
+  "dockLabelText": "Solo texto"
 }

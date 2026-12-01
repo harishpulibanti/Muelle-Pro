@@ -227,5 +227,8 @@
   "cornersPanelSmall": "小",
   "cornersPanelMedium": "中",
   "cornersPanelLarge": "大",
-  "cornersHidingHint": "胶囊会按照程序坞的隐藏设置隐藏和显示。"
+  "cornersHidingHint": "胶囊会按照程序坞的隐藏设置隐藏和显示。",
+  "dockLabelStyle": "应用名称标签",
+  "dockLabelGlass": "磨砂玻璃",
+  "dockLabelText": "仅文字"
 }

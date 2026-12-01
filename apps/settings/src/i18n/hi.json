@@ -227,5 +227,8 @@
   "cornersPanelSmall": "छोटा",
   "cornersPanelMedium": "मध्यम",
   "cornersPanelLarge": "बड़ा",
-  "cornersHidingHint": "पिल डॉक की छिपने वाली सेटिंग के साथ छिपते और दिखते हैं।"
+  "cornersHidingHint": "पिल डॉक की छिपने वाली सेटिंग के साथ छिपते और दिखते हैं।",
+  "dockLabelStyle": "ऐप नाम लेबल",
+  "dockLabelGlass": "फ्रॉस्टेड ग्लास",
+  "dockLabelText": "केवल टेक्स्ट"
 }

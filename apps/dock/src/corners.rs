@@ -193,6 +193,9 @@ pub struct Options {
     /// Hidden until the pointer rests at the bottom edge under them, as
     /// the dock when it hides automatically.
     pub auto_hide: bool,
+    /// Like the dock's intelligent hiding: a side hides that way only while
+    /// the window in front reaches under its pills (`set_covered`).
+    pub intelligent: bool,
     /// The panels' size relative to the large one.
     pub panel_size: f32,
 }
@@ -206,6 +209,7 @@ impl Default for Options {
             music: true,
             usage: true,
             auto_hide: true,
+            intelligent: false,
             panel_size: 1.0,
         }
     }
@@ -483,6 +487,8 @@ pub struct Corners {
     /// Where the bell starts in the status pill, in its logical pixels.
     bell_from: f32,
     reveal: [Reveal; 2],
+    /// With intelligent hiding: the window in front reaches under a side.
+    covered: [bool; 2],
     media: Option<crate::media::Watch>,
     usage: Option<crate::usage::Monitor>,
     hotkeys: bool,
@@ -540,8 +546,10 @@ impl Corners {
                 music: false,
                 usage: false,
                 auto_hide: false,
+                intelligent: false,
                 panel_size: 1.0,
             },
+            covered: [false; 2],
             bell_from: f32::MAX,
             reveal: [Reveal::default(); 2],
             media: None,
@@ -601,13 +609,16 @@ impl Corners {
         }
         // SAFETY: The left pill's window owns this timer.
         unsafe {
-            if options.auto_hide {
+            if options.auto_hide || options.intelligent {
                 SetTimer(Some(owner), EDGE_TIMER, EDGE_MS, None);
             } else {
                 let _ = KillTimer(Some(owner), EDGE_TIMER);
             }
         }
-        if !options.auto_hide {
+        if !options.intelligent {
+            self.covered = [false; 2];
+        }
+        if !options.auto_hide && !options.intelligent {
             self.reveal = [Reveal::default(); 2];
         }
         self.draw_pills(gfx)
@@ -919,6 +930,54 @@ impl Corners {
         self.apply_pills()
     }
 
+    /// Whether a side hides now: always with automatic hiding, and with
+    /// intelligent hiding while the window in front reaches under it.
+    fn hides(&self, side: Side) -> bool {
+        self.options.auto_hide || (self.options.intelligent && self.covered[side as usize])
+    }
+
+    /// Intelligent hiding: where the window in front is (`None`: not an app
+    /// window, or none). A side it reaches under slides away a moment later,
+    /// unless the pointer is on it; a side it leaves comes back.
+    pub fn set_covered(&mut self, front: Option<RECT>) -> Result<()> {
+        let front = front.filter(|_| self.options.intelligent);
+        let reaches = |rect: RECT| {
+            front.is_some_and(|front| {
+                rect.left < rect.right
+                    && front.left < rect.right
+                    && rect.left < front.right
+                    && front.top < rect.bottom
+                    && rect.top < front.bottom
+            })
+        };
+        let covered = [
+            reaches(self.left.rect),
+            reaches(self.right.rect) || (self.options.tray && reaches(self.tray_button.rect)),
+        ];
+        let mut changed = false;
+        for side in [Side::Left, Side::Right] {
+            let index = side as usize;
+            if covered[index] == self.covered[index] {
+                continue;
+            }
+            changed = true;
+            self.covered[index] = covered[index];
+            self.reveal[index] = if covered[index] && !self.options.auto_hide {
+                // Shown until the edge timer slides it away.
+                Reveal {
+                    shown: true,
+                    ..Reveal::default()
+                }
+            } else {
+                Reveal::default()
+            };
+        }
+        if changed {
+            self.apply_pills()?;
+        }
+        Ok(())
+    }
+
     /// Whether a side's pills show now.
     fn side_shown(&self, side: Side) -> bool {
         let open = self.panel.as_ref().map(|panel| panel.kind);
@@ -926,26 +985,29 @@ impl Corners {
             Side::Left => open == Some(Kind::Calendar),
             Side::Right => matches!(open, Some(Kind::Control | Kind::Tray)),
         };
-        self.visible && (!self.options.auto_hide || self.reveal[side as usize].shown || panel_here)
+        self.visible && (!self.hides(side) || self.reveal[side as usize].shown || panel_here)
     }
 
     /// Shows or hides each pill's window to match the choices and hiding.
     fn apply_pills(&mut self) -> Result<()> {
         let left = self.options.calendar && self.side_shown(Side::Left);
         let right = self.side_shown(Side::Right);
-        for (surface, shown) in [
-            (&mut self.left, left),
-            (&mut self.right, right),
-            (&mut self.tray_button, right && self.options.tray),
+        let hides = [self.hides(Side::Left), self.hides(Side::Right)];
+        let sliding = [
+            self.reveal[0].gone_at.is_some(),
+            self.reveal[1].gone_at.is_some(),
+        ];
+        for (surface, shown, side) in [
+            (&mut self.left, left, 0),
+            (&mut self.right, right, 1),
+            (&mut self.tray_button, right && self.options.tray, 1),
         ] {
             if shown {
-                if !self.options.auto_hide {
+                if !hides[side] {
                     surface.settle()?;
                 }
                 surface.place(surface.rect)?;
-            } else if !self.options.auto_hide
-                || self.reveal.iter().all(|side| side.gone_at.is_none())
-            {
+            } else if !sliding[side] {
                 surface.hide();
             }
         }
@@ -995,7 +1057,7 @@ impl Corners {
     /// rests at the bottom edge under it, and hides it a moment after the
     /// pointer leaves it (unless its panel is open).
     fn poll_edges(&mut self, gfx: &Gfx) -> Result<()> {
-        if !self.options.auto_hide || !self.visible {
+        if !(self.options.auto_hide || self.options.intelligent) || !self.visible {
             return Ok(());
         }
         let mut cursor = POINT::default();
@@ -1021,7 +1083,7 @@ impl Corners {
                     (first - reach, self.screen.right)
                 }
             };
-            if side == Side::Left && !self.options.calendar {
+            if (side == Side::Left && !self.options.calendar) || !self.hides(side) {
                 continue;
             }
             let in_span = cursor.x >= start && cursor.x < end;
@@ -1089,12 +1151,12 @@ impl Corners {
             if kind == Kind::Calendar {
                 self.month_offset = 0;
             }
-            if self.options.auto_hide {
-                let side = if kind == Kind::Calendar {
-                    Side::Left
-                } else {
-                    Side::Right
-                };
+            let side = if kind == Kind::Calendar {
+                Side::Left
+            } else {
+                Side::Right
+            };
+            if self.hides(side) {
                 self.reveal_side(gfx, side)?;
             }
             if kind == Kind::Control {

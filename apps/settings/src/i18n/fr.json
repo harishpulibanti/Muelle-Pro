@@ -227,5 +227,8 @@
   "cornersPanelSmall": "Petite",
   "cornersPanelMedium": "Moyenne",
   "cornersPanelLarge": "Grande",
-  "cornersHidingHint": "Les pilules se masquent et s'affichent selon le réglage de masquage du dock."
+  "cornersHidingHint": "Les pilules se masquent et s'affichent selon le réglage de masquage du dock.",
+  "dockLabelStyle": "Étiquettes des apps",
+  "dockLabelGlass": "Verre dépoli",
+  "dockLabelText": "Texte seul"
 }

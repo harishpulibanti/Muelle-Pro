@@ -133,6 +133,9 @@ pub struct Config {
     pub corner_shortcuts: bool,
     /// Muelle Pro: the size of the control center, calendar and tray panels.
     pub corner_panel_size: CornerPanelSize,
+    /// Muelle Pro: app names over dock icons as text alone, without their
+    /// frosted glass pill.
+    pub dock_label_text_only: bool,
     /// Opt-in peripheral monitoring. Off means no accessory reader or queries.
     pub accessory_battery: bool,
     /// Weather card; enabled by default.
@@ -581,6 +584,7 @@ impl Default for Config {
             corner_tray: true,
             corner_shortcuts: true,
             corner_panel_size: CornerPanelSize::Large,
+            dock_label_text_only: false,
             menu_bar_clock_target: None,
             accessory_battery: false,
             weather: true,

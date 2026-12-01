@@ -514,6 +514,17 @@ export function App() {
                     onChange={(bounceOnOpen) => update({ bounceOnOpen })}
                   />
                 </Row>
+                <Row icon={<SettingIcon name="indicators" />} label={t.dockLabelStyle}>
+                  <Segmented<"glass" | "text">
+                    label={t.dockLabelStyle}
+                    value={config.dockLabelTextOnly ? "text" : "glass"}
+                    options={[
+                      { value: "glass", label: t.dockLabelGlass },
+                      { value: "text", label: t.dockLabelText },
+                    ]}
+                    onChange={(style) => update({ dockLabelTextOnly: style === "text" })}
+                  />
+                </Row>
                 <Row icon={<SettingIcon name="mascot" />} label={t.mascot} hint={t.mascotHint}>
                   <Toggle
                     label={t.mascot}

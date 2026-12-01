@@ -227,5 +227,8 @@
   "cornersPanelSmall": "صغير",
   "cornersPanelMedium": "متوسط",
   "cornersPanelLarge": "كبير",
-  "cornersHidingHint": "تختفي الكبسولات وتظهر حسب إعداد إخفاء شريط الإرساء."
+  "cornersHidingHint": "تختفي الكبسولات وتظهر حسب إعداد إخفاء شريط الإرساء.",
+  "dockLabelStyle": "تسميات التطبيقات",
+  "dockLabelGlass": "زجاج مصنفر",
+  "dockLabelText": "نص فقط"
 }
