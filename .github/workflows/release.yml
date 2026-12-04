@@ -285,5 +285,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME (Get-ChildItem upload).FullName `
-            --draft --notes-file notes.md --title "Muelle Pro $env:GITHUB_REF_NAME"
+          # A release made on GitHub first (which makes the tag) gets the files
+          # and notes; otherwise a draft is made for review.
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME (Get-ChildItem upload).FullName --clobber
+            if ($LASTEXITCODE) { throw 'gh release upload failed' }
+            gh release edit $env:GITHUB_REF_NAME --notes-file notes.md --title "Muelle Pro $env:GITHUB_REF_NAME"
+          } else {
+            gh release create $env:GITHUB_REF_NAME (Get-ChildItem upload).FullName `
+              --draft --notes-file notes.md --title "Muelle Pro $env:GITHUB_REF_NAME"
+          }
+          if ($LASTEXITCODE) { throw 'gh release failed' }
