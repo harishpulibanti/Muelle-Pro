@@ -17,6 +17,8 @@ mod brightness;
 mod calendar;
 #[path = "corners/draw.rs"]
 mod draw;
+// Muelle Pro: the Wi-Fi and Bluetooth drop-downs.
+mod nearby;
 #[path = "corners/radios.rs"]
 mod radios;
 
@@ -42,13 +44,15 @@ use windows::{
         UI::{
             Input::KeyboardAndMouse::{
                 GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey,
-                ReleaseCapture, SetCapture, UnregisterHotKey, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+                ReleaseCapture, SetCapture, SetFocus, UnregisterHotKey, VK_ESCAPE, VK_LBUTTON,
+                VK_RBUTTON,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HTTRANSPARENT,
-                HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, RegisterClassW,
-                SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
-                WM_APP, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetCursorPos,
+                GetWindowLongPtrW, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW,
+                MA_NOACTIVATE, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+                SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_APP,
+                WM_CHAR, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
                 WM_NCHITTEST, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
                 WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
@@ -77,6 +81,7 @@ pub const BRIGHTNESS_CHANGED: u32 = WM_APP + 66;
 pub const MEDIA_CHANGED: u32 = WM_APP + 67;
 pub const USAGE_CHANGED: u32 = WM_APP + 68;
 pub const PRIVACY_CHANGED: u32 = WM_APP + 69;
+pub const NEARBY_CHANGED: u32 = WM_APP + 70;
 const HOTKEY_CONTROL: i32 = 1;
 const HOTKEY_CALENDAR: i32 = 2;
 const CLOCK_TIMER: usize = 1;
@@ -127,6 +132,16 @@ const NEXT: char = '\u{E893}';
 const MUSIC: char = '\u{E8D6}';
 const MICROPHONE: char = '\u{E720}';
 const CAMERA: char = '\u{E714}';
+const WIFI_1: char = '\u{E871}';
+const WIFI_2: char = '\u{E872}';
+const WIFI_3: char = '\u{E873}';
+const LOCK: char = '\u{E72E}';
+const REFRESH: char = '\u{E72C}';
+const HEADPHONES: char = '\u{E7F6}';
+const PHONE: char = '\u{E8EA}';
+const KEYBOARD: char = '\u{E765}';
+const MOUSE: char = '\u{E962}';
+const LAPTOP: char = '\u{E7F8}';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Area {
@@ -169,6 +184,26 @@ enum Hit {
     Slider(Slider),
     TrayIcon(u64),
     Media(MediaButton),
+    /// The arrow on the Wi-Fi or Bluetooth tile.
+    Expand(Detail),
+    /// A network in the Wi-Fi list, by its place in it.
+    Network(usize),
+    /// Connect or Disconnect under the network picked.
+    Join(usize),
+    CancelJoin,
+    Password,
+    Rescan,
+    /// A device's button in the Bluetooth list.
+    Device(usize),
+    /// A Settings page or Windows' own flyout.
+    Link(&'static str),
+}
+
+/// Muelle Pro: the list a tile's arrow opens under its row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Detail {
+    Wifi,
+    Bluetooth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -504,6 +539,17 @@ pub struct Corners {
     /// A moment for the dock's mascot (`take_cue`): the focus timer ended,
     /// or airplane mode went on or off.
     cue: Option<crate::mascot::Act>,
+    nearby: nearby::Nearby,
+    /// The drop-down open in the control center.
+    detail: Option<Detail>,
+    /// The network picked in the Wi-Fi list, by name.
+    picked: Option<String>,
+    /// The password being typed for it.
+    password: String,
+    /// The panel has the keyboard for the password.
+    typing: bool,
+    /// Escape was down at the last check: one press acts once.
+    escape_was_down: bool,
 }
 
 impl Corners {
@@ -558,6 +604,12 @@ impl Corners {
             reveal: [Reveal::default(); 2],
             media: None,
             usage: None,
+            nearby: nearby::Nearby::new(owner, NEARBY_CHANGED),
+            detail: None,
+            picked: None,
+            password: String::new(),
+            typing: false,
+            escape_was_down: false,
             hotkeys: false,
             privacy: muelle_shell::status::privacy(),
             privacy_watch: muelle_shell::status::watch_privacy(owner, PRIVACY_CHANGED),
@@ -1129,6 +1181,10 @@ impl Corners {
     /* ----------------------------------------------------------- panels */
 
     fn close_panel(&mut self) {
+        self.detail = None;
+        self.picked = None;
+        self.password.clear();
+        self.typing = false;
         if let Some(panel) = self.panel.take() {
             // SAFETY: The left pill's window owns this timer.
             unsafe {
@@ -1269,6 +1325,312 @@ impl Corners {
         Ok(())
     }
 
+    /// Muelle Pro: the Wi-Fi networks or Bluetooth devices, in a card under
+    /// the tiles' first row. Returns where the card ends.
+    fn draw_detail(
+        &self,
+        canvas: &Canvas<'_>,
+        panel: &mut Panel,
+        detail: Detail,
+        width: f32,
+        top: f32,
+    ) -> Result<f32> {
+        let palette = self.palette();
+        let ink = palette.ink;
+        let x = PADDING;
+        let w = width - PADDING * 2.0;
+        let nearby = self.nearby.snapshot();
+        let radios = self.radios.state();
+        // Drawn into a list first: the card behind it needs its height.
+        let card = gfx_card(canvas)?;
+        let list = Canvas::new(canvas.gfx, &card, canvas.scale)?;
+        let mut y = 0.0;
+        let title = match detail {
+            Detail::Wifi => "WI-FI NETWORKS",
+            Detail::Bluetooth => "BLUETOOTH DEVICES",
+        };
+        list.text(title, 16.0, 14.0, 11.5, true, ink, 0.7)?;
+        let mut hits: Vec<(Area, Hit)> = Vec::new();
+        match detail {
+            Detail::Wifi => {
+                if nearby.scanning {
+                    list.text_right("Scanning…", w - 16.0, 14.0, 12.0, false, ink, 0.7)?;
+                } else {
+                    list.glyph(REFRESH, w - 26.0, 21.0, 0.75, ink, 0.8)?;
+                    hits.push((Area::new(w - 46.0, 2.0, 40.0, 38.0), Hit::Rescan));
+                }
+                y += 42.0;
+                let empty = if radios.wifi == Some(false) {
+                    Some("Wi-Fi is off.")
+                } else if nearby.no_wifi {
+                    Some("No Wi-Fi adapter found.")
+                } else if nearby.networks.is_empty() && !nearby.scanning {
+                    Some("No networks found. Location access for apps may be off.")
+                } else {
+                    None
+                };
+                if let Some(empty) = empty {
+                    list.text(empty, 16.0, y + 2.0, 12.5, false, ink, 0.8)?;
+                    if radios.wifi != Some(false) && !nearby.no_wifi {
+                        hits.push((
+                            Area::new(0.0, y - 4.0, w, 28.0),
+                            Hit::Link("ms-settings:privacy-location"),
+                        ));
+                    }
+                    y += 28.0;
+                }
+                for (index, network) in nearby.networks.iter().take(5).enumerate() {
+                    let picked = self.picked.as_deref() == Some(network.ssid.as_str());
+                    let expanded_h = if picked {
+                        if needs_password(network) { 96.0 } else { 46.0 }
+                    } else {
+                        0.0
+                    };
+                    if picked || network.connected {
+                        list.rect(6.0, y, w - 12.0, 48.0 + expanded_h, 16.0, palette.tile_off)?;
+                    }
+                    let bars = match network.signal {
+                        0..=33 => WIFI_1,
+                        34..=55 => WIFI_2,
+                        56..=77 => WIFI_3,
+                        _ => WIFI,
+                    };
+                    list.glyph(bars, 30.0, y + 24.0, 0.9, ink, 1.0)?;
+                    list.text(
+                        &shorten(&network.ssid, 24),
+                        52.0,
+                        y + 7.0,
+                        14.0,
+                        network.connected,
+                        ink,
+                        1.0,
+                    )?;
+                    let state = if network.connected {
+                        if network.secure {
+                            "Connected, secured"
+                        } else {
+                            "Connected"
+                        }
+                    } else if network.profile.is_some() {
+                        "Saved"
+                    } else if network.secure {
+                        "Secured"
+                    } else {
+                        "Open"
+                    };
+                    list.text(state, 52.0, y + 26.0, 12.0, false, ink, 0.7)?;
+                    if network.secure {
+                        list.glyph(LOCK, w - 28.0, y + 24.0, 0.6, ink, 0.7)?;
+                    }
+                    hits.push((Area::new(6.0, y, w - 12.0, 48.0), Hit::Network(index)));
+                    y += 48.0;
+                    if picked {
+                        if needs_password(network) {
+                            let field = Area::new(52.0, y, w - 68.0, 36.0);
+                            list.rect(field.x, field.y, field.w, field.h, 12.0, palette.track)?;
+                            let shown = if self.password.is_empty() {
+                                ("Network password".to_owned(), 0.5)
+                            } else {
+                                ("•".repeat(self.password.chars().count().min(28)), 1.0)
+                            };
+                            let caret = if self.typing { "|" } else { "" };
+                            list.text(
+                                &format!("{}{caret}", shown.0),
+                                field.x + 12.0,
+                                field.y + 9.0,
+                                13.0,
+                                false,
+                                ink,
+                                shown.1,
+                            )?;
+                            hits.push((field, Hit::Password));
+                            y += 46.0;
+                        }
+                        // Cancel and Connect (or Disconnect).
+                        let action = if network.connected {
+                            "Disconnect"
+                        } else if !network.joinable && network.profile.is_none() {
+                            "Open settings"
+                        } else {
+                            "Connect"
+                        };
+                        let action_w = 104.0;
+                        let action_x = w - 16.0 - action_w;
+                        list.rect(action_x, y + 4.0, action_w, 34.0, 17.0, palette.tile_on)?;
+                        list.text_centered(
+                            action,
+                            action_x + action_w / 2.0,
+                            y + 12.0 + 9.0,
+                            13.0,
+                            true,
+                            palette.tile_on_ink,
+                            1.0,
+                        )?;
+                        hits.push((
+                            Area::new(action_x, y + 4.0, action_w, 34.0),
+                            Hit::Join(index),
+                        ));
+                        let cancel_x = action_x - 8.0 - 84.0;
+                        list.rect(cancel_x, y + 4.0, 84.0, 34.0, 17.0, palette.button)?;
+                        list.text_centered(
+                            "Cancel",
+                            cancel_x + 84.0 / 2.0,
+                            y + 12.0 + 9.0,
+                            13.0,
+                            false,
+                            ink,
+                            1.0,
+                        )?;
+                        hits.push((Area::new(cancel_x, y + 4.0, 84.0, 34.0), Hit::CancelJoin));
+                        y += 46.0;
+                    }
+                    y += 2.0;
+                }
+                if let Some(status) = &nearby.wifi_status {
+                    list.text(status, 16.0, y + 4.0, 12.0, false, ink, 0.85)?;
+                    y += 24.0;
+                }
+                list.text("More Wi-Fi settings", 16.0, y + 10.0, 13.0, true, ink, 0.85)?;
+                hits.push((
+                    Area::new(6.0, y, w - 12.0, 38.0),
+                    Hit::Link("ms-settings:network-wifi"),
+                ));
+                y += 40.0;
+            }
+            Detail::Bluetooth => {
+                y += 42.0;
+                let empty = if radios.bluetooth == Some(false) {
+                    Some("Bluetooth is off.")
+                } else if nearby.devices.is_empty() {
+                    Some("No paired devices.")
+                } else {
+                    None
+                };
+                if let Some(empty) = empty {
+                    list.text(empty, 16.0, y + 2.0, 12.5, false, ink, 0.8)?;
+                    y += 28.0;
+                }
+                for (index, device) in nearby.devices.iter().take(5).enumerate() {
+                    if device.connected {
+                        list.rect(6.0, y, w - 12.0, 52.0, 16.0, palette.tile_off)?;
+                    }
+                    let (circle, circle_ink) = if device.connected {
+                        (palette.tile_on, palette.tile_on_ink)
+                    } else {
+                        (palette.button, ink)
+                    };
+                    list.rect(14.0, y + 9.0, 34.0, 34.0, 17.0, circle)?;
+                    let glyph = match device.kind {
+                        nearby::DeviceKind::Audio => HEADPHONES,
+                        nearby::DeviceKind::Phone => PHONE,
+                        nearby::DeviceKind::Keyboard => KEYBOARD,
+                        nearby::DeviceKind::Mouse => MOUSE,
+                        nearby::DeviceKind::Computer => LAPTOP,
+                        nearby::DeviceKind::Other => BLUETOOTH,
+                    };
+                    list.glyph(glyph, 31.0, y + 26.0, 0.8, circle_ink, 1.0)?;
+                    list.text(
+                        &shorten(&device.name, 20),
+                        58.0,
+                        y + 8.0,
+                        14.0,
+                        true,
+                        ink,
+                        1.0,
+                    )?;
+                    let busy = nearby.busy_device == Some(device.address);
+                    let state = if busy {
+                        if device.connected {
+                            "Disconnecting…"
+                        } else {
+                            "Connecting…"
+                        }
+                    } else if device.connected {
+                        "Connected"
+                    } else {
+                        "Paired"
+                    };
+                    list.text(state, 58.0, y + 28.0, 12.0, false, ink, 0.7)?;
+                    let action = if !device.switchable() {
+                        "Settings"
+                    } else if device.connected {
+                        "Disconnect"
+                    } else {
+                        "Connect"
+                    };
+                    let button_w = 92.0;
+                    let button_x = w - 14.0 - button_w;
+                    let (fill, button_ink) = if device.switchable() && !device.connected {
+                        (palette.tile_on, palette.tile_on_ink)
+                    } else {
+                        (palette.button, ink)
+                    };
+                    list.rect(button_x, y + 11.0, button_w, 30.0, 15.0, fill)?;
+                    list.text_centered(
+                        action,
+                        button_x + button_w / 2.0,
+                        y + 17.0 + 9.0,
+                        12.0,
+                        true,
+                        button_ink,
+                        1.0,
+                    )?;
+                    if !busy {
+                        hits.push((
+                            Area::new(button_x, y + 11.0, button_w, 30.0),
+                            Hit::Device(index),
+                        ));
+                    }
+                    y += 54.0;
+                }
+                let half = (w - 12.0 - 8.0) / 2.0;
+                list.rect(6.0, y + 4.0, half, 38.0, 14.0, palette.button)?;
+                list.text_centered(
+                    "Add a device",
+                    6.0 + half / 2.0,
+                    y + 14.0 + 9.0,
+                    13.0,
+                    true,
+                    ink,
+                    1.0,
+                )?;
+                hits.push((
+                    Area::new(6.0, y + 4.0, half, 38.0),
+                    Hit::Link("ms-settings-connectabledevices:devicediscovery"),
+                ));
+                list.text_centered(
+                    "Bluetooth settings",
+                    6.0 + half + 8.0 + half / 2.0,
+                    y + 14.0 + 9.0,
+                    13.0,
+                    true,
+                    ink,
+                    1.0,
+                )?;
+                hits.push((
+                    Area::new(6.0 + half + 8.0, y + 4.0, half, 38.0),
+                    Hit::Link("ms-settings:bluetooth"),
+                ));
+                y += 48.0;
+            }
+        }
+        let height = y + 6.0;
+        // The card, behind the list.
+        canvas.rect(x, top, w, height, 22.0, palette.button)?;
+        card.SetOffset(windows_numerics::Vector3::new(
+            canvas.px(x),
+            canvas.px(top),
+            0.0,
+        ))?;
+        canvas.add_container(&card)?;
+        for (area, hit) in hits {
+            panel
+                .hits
+                .push((Area::new(area.x + x, area.y + top, area.w, area.h), hit));
+        }
+        Ok(top + height)
+    }
+
     fn draw_control(&self, canvas: &Canvas<'_>, panel: &mut Panel, width: f32) -> Result<f32> {
         let palette = self.palette();
         let ink = palette.ink;
@@ -1314,7 +1676,10 @@ impl Corners {
         y += 56.0 + 14.0;
 
         // What is playing.
-        if let Some(track) = self.media.as_ref().and_then(crate::media::Watch::snapshot)
+        // A drop-down open: the panel keeps to its list, to stay on screen.
+        let detail = self.detail;
+        if detail.is_none()
+            && let Some(track) = self.media.as_ref().and_then(crate::media::Watch::snapshot)
             && !track.title.is_empty()
         {
             y = self.draw_music(canvas, panel, &track, width, y)? + 12.0;
@@ -1328,6 +1693,9 @@ impl Corners {
         if let Some(volume) = self.volume {
             let glyph = if volume.muted { MUTED } else { SPEAKER };
             sliders.push((Slider::Volume, glyph, "Volume", volume.percent));
+        }
+        if detail.is_some() {
+            sliders.clear();
         }
         for (slider, glyph, name, level) in sliders {
             let area = Area::new(PADDING, y, inner, 50.0);
@@ -1421,6 +1789,11 @@ impl Corners {
                 Hit::Focus,
             ),
         ];
+        let mut tiles = tiles;
+        if detail.is_some() {
+            tiles.truncate(2);
+        }
+        let rows = tiles.len().div_ceil(2) as f32;
         let tile_w = (inner - 10.0) / 2.0;
         for (index, (glyph, name, state, on, hit)) in tiles.into_iter().enumerate() {
             let x = PADDING + (index % 2) as f32 * (tile_w + 10.0);
@@ -1444,14 +1817,47 @@ impl Corners {
                 tile_ink,
                 0.8 * faded,
             )?;
-            if on.is_some() {
-                panel.hits.push((Area::new(x, ty, tile_w, 64.0), hit));
+            // Muelle Pro: Wi-Fi and Bluetooth split: the arrow opens their list.
+            let expands = match index {
+                0 => Some(Detail::Wifi),
+                1 => Some(Detail::Bluetooth),
+                _ => None,
+            };
+            match (on.is_some(), expands) {
+                (true, Some(expand)) => {
+                    let split = x + tile_w - 44.0;
+                    let rule = match (active, self.look.light) {
+                        (true, true) => rgba(255, 255, 255, 90),
+                        (true, false) => rgba(11, 29, 58, 60),
+                        (false, _) => palette.rule,
+                    };
+                    canvas.rect(split, ty + 16.0, 1.0, 32.0, 0.0, rule)?;
+                    let arrow = if detail == Some(expand) {
+                        CHEVRON_UP
+                    } else {
+                        CHEVRON_DOWN
+                    };
+                    canvas.glyph(arrow, split + 22.0, ty + 32.0, 0.7, tile_ink, 1.0)?;
+                    panel
+                        .hits
+                        .push((Area::new(x, ty, tile_w - 44.0, 64.0), hit));
+                    panel
+                        .hits
+                        .push((Area::new(split, ty, 44.0, 64.0), Hit::Expand(expand)));
+                }
+                (true, None) => panel.hits.push((Area::new(x, ty, tile_w, 64.0), hit)),
+                (false, _) => {}
             }
         }
-        y += 3.0 * 64.0 + 2.0 * 10.0 + 14.0;
+        y += rows * 64.0 + (rows - 1.0) * 10.0 + 14.0;
+        if let Some(detail) = detail {
+            y = self.draw_detail(canvas, panel, detail, width, y)? + 14.0;
+        }
 
         // AI plans' usage limits.
-        if let Some(usage) = &self.usage {
+        if detail.is_none()
+            && let Some(usage) = &self.usage
+        {
             y = self.draw_usage(canvas, &usage.snapshot(), width, y)?;
         }
 
@@ -1761,6 +2167,10 @@ impl Corners {
                 self.privacy = muelle_shell::status::privacy();
                 self.draw_pills(gfx)
             }
+            NEARBY_CHANGED if self.detail.is_some() => self.redraw_open(gfx),
+            NEARBY_CHANGED => Ok(()),
+            WM_CHAR if self.typing => self.type_char(gfx, hwnd, w.0 as u32),
+            WM_CHAR => Ok(()),
             RADIOS_CHANGED | BRIGHTNESS_CHANGED | MEDIA_CHANGED | USAGE_CHANGED => {
                 self.refresh(gfx, Kind::Control)
             }
@@ -1871,6 +2281,14 @@ impl Corners {
         let on_pill = self.left.contains_screen(cursor)
             || self.right.contains_screen(cursor)
             || self.tray_button.contains_screen(cursor);
+        let escape = escape && !std::mem::replace(&mut self.escape_was_down, escape);
+        if escape && self.picked.is_some() {
+            // Escape first leaves the password, then closes the panel.
+            self.picked = None;
+            self.password.clear();
+            self.typing = false;
+            return self.redraw_open(_gfx);
+        }
         if escape || (pressed && !inside_panel && !on_pill && self.dragging.is_none()) {
             self.close_panel();
             // Redrawn by the next clock tick; keeps this path free of
@@ -2013,8 +2431,206 @@ impl Corners {
                 return Ok(());
             }
             Hit::Slider(_) => {}
+            Hit::Expand(detail) => {
+                self.picked = None;
+                self.password.clear();
+                self.typing = false;
+                if self.detail == Some(detail) {
+                    self.detail = None;
+                } else {
+                    self.detail = Some(detail);
+                    match detail {
+                        Detail::Wifi => self.nearby.scan_wifi(),
+                        Detail::Bluetooth => self.nearby.list_devices(),
+                    }
+                }
+                return self.redraw_open(gfx);
+            }
+            Hit::Rescan => {
+                self.nearby.scan_wifi();
+                return self.redraw_open(gfx);
+            }
+            Hit::Network(index) => {
+                let Some(network) = self.nearby.snapshot().networks.get(index).cloned() else {
+                    return Ok(());
+                };
+                self.password.clear();
+                if self.picked.as_deref() == Some(network.ssid.as_str()) {
+                    self.picked = None;
+                    self.typing = false;
+                } else {
+                    self.picked = Some(network.ssid.clone());
+                    self.typing = false;
+                    if needs_password(&network) {
+                        self.start_typing(hwnd);
+                    }
+                }
+                return self.redraw_open(gfx);
+            }
+            Hit::Password => {
+                self.start_typing(hwnd);
+                return self.redraw_open(gfx);
+            }
+            Hit::CancelJoin => {
+                self.picked = None;
+                self.password.clear();
+                self.typing = false;
+                return self.redraw_open(gfx);
+            }
+            Hit::Join(index) => {
+                if let Some(network) = self.nearby.snapshot().networks.get(index).cloned() {
+                    self.join(&network);
+                }
+                return self.redraw_open(gfx);
+            }
+            Hit::Device(index) => {
+                if let Some(device) = self.nearby.snapshot().devices.get(index).cloned() {
+                    if device.switchable() {
+                        self.nearby.switch_device(device.address, !device.connected);
+                    } else {
+                        self.close_panel();
+                        let _ = launcher::open("ms-settings:bluetooth");
+                    }
+                }
+                return self.redraw_open(gfx);
+            }
+            Hit::Link(page) => {
+                self.close_panel();
+                let _ = launcher::open(page);
+            }
         }
         self.draw_pills(gfx)
+    }
+}
+
+/// A container for a drop-down's list, placed once its card is drawn.
+fn gfx_card(canvas: &Canvas<'_>) -> Result<windows::UI::Composition::ContainerVisual> {
+    Ok(canvas.gfx.compositor.CreateContainerVisual()?)
+}
+
+/// `text` cut to `most` characters with an ellipsis.
+fn shorten(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        text.to_owned()
+    } else {
+        let mut cut: String = text.chars().take(most - 1).collect();
+        cut.push('…');
+        cut
+    }
+}
+
+/// Muelle Pro: the Wi-Fi list's password and joining.
+impl Corners {
+    /// Connects to the network picked, disconnects it if connected, or opens
+    /// Windows' own list for a network we cannot join (enterprise sign-in).
+    fn join(&mut self, network: &nearby::Network) {
+        if network.connected {
+            self.nearby.disconnect_wifi();
+        } else if !network.joinable && network.profile.is_none() {
+            self.close_panel();
+            let _ = launcher::open("ms-availablenetworks:");
+            return;
+        } else if needs_password(network) {
+            if self.password.chars().count() < 8 {
+                // Too short for a Wi-Fi password: keep typing.
+                return;
+            }
+            self.nearby
+                .connect(network.clone(), Some(self.password.clone()));
+        } else {
+            self.nearby.connect(network.clone(), None);
+        }
+        self.picked = None;
+        self.password.clear();
+        self.typing = false;
+    }
+
+    /// Gives the panel the keyboard: it is made not to take it, so clicks
+    /// elsewhere keep their window in front.
+    fn start_typing(&mut self, hwnd: HWND) {
+        self.typing = true;
+        // SAFETY: Our own panel window, after the user clicked it.
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE.0 as isize));
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
+
+    fn type_char(&mut self, gfx: &Gfx, hwnd: HWND, code: u32) -> Result<()> {
+        match code {
+            // Backspace.
+            0x08 => {
+                self.password.pop();
+            }
+            // Enter: connect.
+            0x0D => {
+                let picked = self.picked.clone();
+                let snapshot = self.nearby.snapshot();
+                if let Some(network) = snapshot
+                    .networks
+                    .iter()
+                    .find(|n| Some(&n.ssid) == picked.as_ref())
+                {
+                    self.join(network);
+                }
+            }
+            // Ctrl+V.
+            0x16 => {
+                if let Some(text) = clipboard_text(hwnd) {
+                    self.password
+                        .extend(text.chars().filter(|c| !c.is_control()));
+                }
+            }
+            code => {
+                if let Some(c) = char::from_u32(code).filter(|c| !c.is_control()) {
+                    self.password.push(c);
+                }
+            }
+        }
+        // A WPA password is at most 63 characters.
+        while self.password.chars().count() > 63 {
+            self.password.pop();
+        }
+        self.redraw_open(gfx)
+    }
+}
+
+fn needs_password(network: &nearby::Network) -> bool {
+    network.secure && network.profile.is_none() && network.joinable && !network.connected
+}
+
+/// The clipboard's text, for pasting a password.
+fn clipboard_text(hwnd: HWND) -> Option<String> {
+    use windows::Win32::{
+        Foundation::HGLOBAL,
+        System::{
+            DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
+            Memory::{GlobalLock, GlobalUnlock},
+        },
+    };
+    // SAFETY: The clipboard is opened and closed here; the text is copied
+    // out while its memory is locked.
+    unsafe {
+        OpenClipboard(Some(hwnd)).ok()?;
+        // CF_UNICODETEXT.
+        let text = GetClipboardData(13).ok().and_then(|data| {
+            let memory = HGLOBAL(data.0);
+            let pointer = GlobalLock(memory) as *const u16;
+            if pointer.is_null() {
+                return None;
+            }
+            let mut length = 0;
+            while *pointer.add(length) != 0 && length < 1024 {
+                length += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length));
+            let _ = GlobalUnlock(memory);
+            Some(text)
+        });
+        let _ = CloseClipboard();
+        text
     }
 }
 
@@ -2082,7 +2698,9 @@ unsafe extern "system" fn corner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         WM_TIMER | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_RBUTTONUP => {
             app::corners_message(hwnd, msg, w, l);
         }
-        AUDIO_CHANGED..=PRIVACY_CHANGED | WM_HOTKEY => app::corners_message(hwnd, msg, w, l),
+        AUDIO_CHANGED..=NEARBY_CHANGED | WM_HOTKEY | WM_CHAR => {
+            app::corners_message(hwnd, msg, w, l)
+        }
         // SAFETY: Default processing for our own window.
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }
