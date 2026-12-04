@@ -415,6 +415,8 @@ struct Panel {
 #[derive(Clone, Copy)]
 struct Palette {
     ink: Ink,
+    /// The red every clock draws its hour in, as on a OnePlus.
+    hour: Ink,
     tile_on: windows::UI::Color,
     tile_on_ink: Ink,
     tile_off: windows::UI::Color,
@@ -430,6 +432,7 @@ impl Palette {
         if light {
             Self {
                 ink: Ink::Dark,
+                hour: Ink::RedOnLight,
                 tile_on: rgba(26, 95, 214, 255),
                 tile_on_ink: Ink::Light,
                 tile_off: rgba(255, 255, 255, 150),
@@ -442,6 +445,7 @@ impl Palette {
         } else {
             Self {
                 ink: Ink::Light,
+                hour: Ink::RedOnDark,
                 tile_on: rgba(168, 199, 250, 245),
                 tile_on_ink: Ink::Dark,
                 tile_off: rgba(255, 255, 255, 30),
@@ -717,11 +721,7 @@ impl Corners {
         // and the input language at the far end. Drawn once the right
         // pill's width is known: both pills are as wide as the wider one.
         let open = self.panel.as_ref().map(|panel| panel.kind);
-        let hour_ink = if theme.light {
-            Ink::RedOnLight
-        } else {
-            Ink::RedOnDark
-        };
+        let hour_ink = palette.hour;
         let hour_label =
             gfx.text_brush_sized(&now.format("%-I").to_string(), scale, 26.0, true, hour_ink)?;
         let minutes_label = gfx.text_brush_sized(
@@ -1276,20 +1276,14 @@ impl Corners {
         let inner = width - PADDING * 2.0;
         let mut y = PADDING;
 
-        // Header: time and date, settings and power.
-        canvas.text(
-            &now.format("%-I:%M").to_string(),
-            PADDING,
-            y - 4.0,
-            30.0,
-            true,
-            ink,
-            1.0,
-        )?;
-        let time_w = canvas
-            .measure(&now.format("%-I:%M").to_string(), 30.0, true, ink)?
-            .width
-            / canvas.scale;
+        // Header: time and date, settings and power. The hour in red, as
+        // on the left pill.
+        let hour = now.format("%-I").to_string();
+        let minutes = now.format(":%M").to_string();
+        canvas.text(&hour, PADDING, y - 4.0, 30.0, true, palette.hour, 1.0)?;
+        let hour_w = canvas.measure(&hour, 30.0, true, palette.hour)?.width / canvas.scale;
+        canvas.text(&minutes, PADDING + hour_w, y - 4.0, 30.0, true, ink, 1.0)?;
+        let time_w = hour_w + canvas.measure(&minutes, 30.0, true, ink)?.width / canvas.scale;
         canvas.text(
             &now.format("%p").to_string(),
             PADDING + time_w + 4.0,
