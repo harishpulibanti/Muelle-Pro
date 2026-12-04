@@ -8,6 +8,60 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### English
+
+First release of Muelle Pro, a fork of Muelle.
+
+- The top menu bar is gone. Two glass pills sit at the bottom corners and hide
+  like the dock: automatically, or only when a window covers them.
+- Bottom left: a clock with the hour in red, the day and date, the keyboard
+  language and a Windows Search button. It opens a calendar with the weather.
+- Bottom right: a tray button with every notification-area icon, and a status
+  pill with the focus timer, microphone and camera use, Wi-Fi, volume, battery
+  and a bell that opens Windows notifications.
+- The status pill opens a control center: music, brightness (laptop screens
+  and external monitors), volume, Wi-Fi, Bluetooth, airplane mode, hotspot,
+  screenshot, a 25-minute focus timer and AI usage limits.
+- Wi-Fi and Bluetooth tiles open lists: join networks with a password,
+  connect or disconnect headphones and speakers.
+- Panels come in small, medium and large. Ctrl+Alt+C opens the control
+  center and Ctrl+Alt+D the calendar.
+- New smooth mascots (cat, fox, capybara, mochi, girl and a crab) that react
+  to the focus timer and airplane mode.
+- Dock app names as frosted glass or text only. Settings has round window
+  buttons on the right.
+- Updates come from this fork.
+
+### Español
+
+Primera versión de Muelle Pro, un fork de Muelle.
+
+- La barra superior ya no existe. Dos píldoras de cristal ocupan las esquinas
+  inferiores y se ocultan como el dock: siempre, o solo cuando una ventana las
+  cubre.
+- Abajo a la izquierda: un reloj con la hora en rojo, el día y la fecha, el
+  idioma del teclado y un botón de búsqueda de Windows. Abre un calendario con
+  el clima.
+- Abajo a la derecha: un botón con todos los iconos del área de
+  notificaciones y una píldora de estado con el temporizador de concentración,
+  el uso del micrófono y la cámara, Wi-Fi, volumen, batería y una campana que
+  abre las notificaciones de Windows.
+- La píldora de estado abre un centro de control: música, brillo (pantallas
+  de portátil y monitores externos), volumen, Wi-Fi, Bluetooth, modo avión,
+  zona con cobertura, captura, un temporizador de 25 minutos y los límites de
+  uso de IA.
+- Los mosaicos de Wi-Fi y Bluetooth abren listas: conectarse a redes con
+  contraseña, conectar o desconectar auriculares y altavoces.
+- Paneles en tamaño pequeño, mediano y grande. Ctrl+Alt+C abre el centro de
+  control y Ctrl+Alt+D el calendario.
+- Mascotas nuevas y suaves (gato, zorro, capibara, mochi, chica y un cangrejo)
+  que reaccionan al temporizador y al modo avión.
+- Los nombres de las apps del dock en cristal esmerilado o solo texto. La
+  configuración tiene botones de ventana redondos a la derecha.
+- Las actualizaciones llegan desde este fork.
+
 ## [0.1.28]
 
 ### English
