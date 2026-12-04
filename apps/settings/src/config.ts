@@ -64,6 +64,7 @@ export interface Config {
   cornerCalendar?: boolean;
   /** Muelle Pro: the tray button. */
   cornerTray?: boolean;
+  cornerSearch?: boolean;
   /** Muelle Pro: Ctrl+Alt+C and Ctrl+Alt+D. */
   cornerShortcuts?: boolean;
   /** Muelle Pro: the size of the corners' panels. */

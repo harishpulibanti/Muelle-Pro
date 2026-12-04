@@ -671,6 +671,13 @@ export function App() {
                     onChange={(cornerCalendar) => update({ cornerCalendar })}
                   />
                 </Row>
+                <Row icon={<SettingIcon name="menu" />} label={t.cornersSearch} hint={t.cornersSearchHint}>
+                  <Toggle
+                    label={t.cornersSearch}
+                    checked={config.cornerSearch ?? true}
+                    onChange={(cornerSearch) => update({ cornerSearch })}
+                  />
+                </Row>
                 <Row icon={<SettingIcon name="menu" />} label={t.cornersTray} hint={t.cornersTrayHint}>
                   <Toggle
                     label={t.cornersTray}

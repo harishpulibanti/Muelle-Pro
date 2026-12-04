@@ -217,6 +217,8 @@
   "corners": "Coins",
   "cornersCalendar": "Pilule du calendrier",
   "cornersCalendarHint": "Heure, date, calendrier et notifications en bas à gauche.",
+  "cornersSearch": "Bouton de recherche",
+  "cornersSearchHint": "Ouvre la recherche Windows, au début de la pilule de l'horloge.",
   "cornersTray": "Bouton de la zone de notification",
   "cornersTrayHint": "Affiche les icônes de la zone de notification, à côté de la pilule d'état.",
   "cornersMusic": "Musique dans le centre de contrôle",

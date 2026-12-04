@@ -217,6 +217,8 @@
   "corners": "角落",
   "cornersCalendar": "日历胶囊",
   "cornersCalendarHint": "左下角显示时间、日期、日历和通知。",
+  "cornersSearch": "搜索按钮",
+  "cornersSearchHint": "在时钟胶囊的开头，打开 Windows 搜索。",
   "cornersTray": "托盘按钮",
   "cornersTrayHint": "在状态胶囊旁显示通知区域图标。",
   "cornersMusic": "控制中心中的音乐",

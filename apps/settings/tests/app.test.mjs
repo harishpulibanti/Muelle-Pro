@@ -285,7 +285,7 @@ test("retired Windows status-item overrides expose no controls and create no sav
     try {
       const controls = [...elements(view.body())].filter((node) => "checked" in node.props);
       assert.deepEqual(controls.map((node) => node.props.label), [texts[language].cornersCalendar,
-        texts[language].cornersTray, texts[language].cornersMusic, texts[language].cornersUsage,
+        texts[language].cornersSearch, texts[language].cornersTray, texts[language].cornersMusic, texts[language].cornersUsage,
         texts[language].cornersShortcuts]);
       view.fire(60);
       await settle();
@@ -296,12 +296,12 @@ test("retired Windows status-item overrides expose no controls and create no sav
 });
 
 test("Muelle Pro's corners are on by default and each switch saves only its own key", async () => {
-  const view = fixture("menubar", { cornerCalendar: undefined, cornerTray: undefined, cornerShortcuts: undefined });
+  const view = fixture("menubar", { cornerCalendar: undefined, cornerSearch: undefined, cornerTray: undefined, cornerShortcuts: undefined });
   const checked = (label) => [...elements(view.body())].find((node) =>
     node.props.label === label && "checked" in node.props).props.checked;
   const unmount = await view.mount();
   try {
-    for (const key of ["cornersCalendar", "cornersTray", "cornersShortcuts"]) assert.equal(checked(texts.en[key]), true);
+    for (const key of ["cornersCalendar", "cornersSearch", "cornersTray", "cornersShortcuts"]) assert.equal(checked(texts.en[key]), true);
     view.change(texts.en.cornersTray, false);
     view.fire(60);
     await settle();

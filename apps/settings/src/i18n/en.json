@@ -217,6 +217,8 @@
   "corners": "Corners",
   "cornersCalendar": "Calendar pill",
   "cornersCalendarHint": "Time, date, calendar and notifications at the bottom left.",
+  "cornersSearch": "Search button",
+  "cornersSearchHint": "Opens Windows Search, at the start of the clock pill.",
   "cornersTray": "Tray button",
   "cornersTrayHint": "Shows the notification-area icons, next to the status pill.",
   "cornersMusic": "Music in the control center",

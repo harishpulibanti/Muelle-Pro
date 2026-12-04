@@ -135,6 +135,7 @@ const CAMERA: char = '\u{E714}';
 const WIFI_1: char = '\u{E871}';
 const WIFI_2: char = '\u{E872}';
 const WIFI_3: char = '\u{E873}';
+const SEARCH: char = '\u{E721}';
 const LOCK: char = '\u{E72E}';
 const REFRESH: char = '\u{E72C}';
 const HEADPHONES: char = '\u{E7F6}';
@@ -219,6 +220,8 @@ pub struct Options {
     pub calendar: bool,
     /// The tray button.
     pub tray: bool,
+    /// The search button in the bottom-left pill, which opens Windows Search.
+    pub search: bool,
     /// Ctrl+Alt+C and Ctrl+Alt+D.
     pub shortcuts: bool,
     /// What is playing, in the control center.
@@ -240,6 +243,7 @@ impl Default for Options {
         Self {
             calendar: true,
             tray: true,
+            search: true,
             shortcuts: true,
             music: true,
             usage: true,
@@ -548,6 +552,8 @@ pub struct Corners {
     password: String,
     /// The panel has the keyboard for the password.
     typing: bool,
+    /// Where the left pill's search button ends, in its logical pixels.
+    search_until: f32,
     /// Escape was down at the last check: one press acts once.
     escape_was_down: bool,
 }
@@ -592,6 +598,7 @@ impl Corners {
             options: Options {
                 calendar: false,
                 tray: false,
+                search: false,
                 shortcuts: false,
                 music: false,
                 usage: false,
@@ -610,6 +617,7 @@ impl Corners {
             password: String::new(),
             typing: false,
             escape_was_down: false,
+            search_until: 0.0,
             hotkeys: false,
             privacy: muelle_shell::status::privacy(),
             privacy_watch: muelle_shell::status::watch_privacy(owner, PRIVACY_CHANGED),
@@ -806,7 +814,10 @@ impl Corners {
         let language_w = language_label
             .as_ref()
             .map_or(0.0, |label| 14.0 + label.width / scale + 18.0);
-        let left_natural = 20.0 + clock_w + 14.0 + dates_w + language_w + 18.0;
+        // Muelle Pro: a search button first, when it is on.
+        let start = if self.options.search { 52.0 } else { 20.0 };
+        self.search_until = if self.options.search { 46.0 } else { 0.0 };
+        let left_natural = start + clock_w + 14.0 + dates_w + language_w + 18.0;
 
         // Right: focus timer, Wi-Fi, volume, battery.
         let battery = system::battery();
@@ -934,15 +945,19 @@ impl Corners {
         if self.options.calendar {
             let canvas = Canvas::new(gfx, &self.left.root, scale)?;
             pill_glass(&canvas, &theme, width, height, open == Some(Kind::Calendar))?;
+            if self.options.search {
+                canvas.rect(8.0, height / 2.0 - 18.0, 36.0, 36.0, 18.0, palette.button)?;
+                canvas.glyph(SEARCH, 26.0, height / 2.0, 0.85, palette.ink, 1.0)?;
+            }
             let clock_y = height / 2.0 - hour_label.height / scale / 2.0;
-            canvas.label(&hour_label, 20.0, clock_y, 1.0)?;
+            canvas.label(&hour_label, start, clock_y, 1.0)?;
             canvas.label(
                 &minutes_label,
-                20.0 + hour_label.width / scale,
+                start + hour_label.width / scale,
                 clock_y,
                 1.0,
             )?;
-            let dates_x = 20.0 + clock_w + 14.0;
+            let dates_x = start + clock_w + 14.0;
             canvas.label(&day_label, dates_x, 7.0, 1.0)?;
             canvas.label(&date_label, dates_x, 25.0, 0.75)?;
             if let Some(label) = &language_label {
@@ -2192,6 +2207,11 @@ impl Corners {
                     tray.refresh();
                 }
                 self.refresh(gfx, Kind::Tray)
+            }
+            WM_LBUTTONUP if hwnd == self.left.hwnd && point.0 < self.search_until => {
+                self.close_panel();
+                launcher::open_search();
+                self.draw_pills(gfx)
             }
             WM_LBUTTONUP if hwnd == self.left.hwnd => self.toggle(gfx, Kind::Calendar),
             WM_LBUTTONUP if hwnd == self.right.hwnd && point.0 >= self.bell_from => {

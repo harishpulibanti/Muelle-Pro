@@ -217,6 +217,8 @@
   "corners": "Esquinas",
   "cornersCalendar": "Píldora del calendario",
   "cornersCalendarHint": "Hora, fecha, calendario y notificaciones abajo a la izquierda.",
+  "cornersSearch": "Botón de búsqueda",
+  "cornersSearchHint": "Abre la búsqueda de Windows, al inicio de la píldora del reloj.",
   "cornersTray": "Botón de la bandeja",
   "cornersTrayHint": "Muestra los iconos del área de notificación, junto a la píldora de estado.",
   "cornersMusic": "Música en el centro de control",

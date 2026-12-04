@@ -333,6 +333,7 @@ impl App {
         let options = crate::corners::Options {
             calendar: self.config.corner_calendar,
             tray: self.config.corner_tray,
+            search: self.config.corner_search,
             shortcuts: self.config.corner_shortcuts,
             music: self.config.menu_bar_music,
             usage: self.config.ai_usage,

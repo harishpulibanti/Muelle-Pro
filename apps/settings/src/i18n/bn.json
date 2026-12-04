@@ -217,6 +217,8 @@
   "corners": "কোণ",
   "cornersCalendar": "ক্যালেন্ডার পিল",
   "cornersCalendarHint": "নিচে বাঁদিকে সময়, তারিখ, ক্যালেন্ডার ও বিজ্ঞপ্তি।",
+  "cornersSearch": "সার্চ বোতাম",
+  "cornersSearchHint": "ঘড়ির পিলের শুরুতে, Windows সার্চ খোলে।",
   "cornersTray": "ট্রে বোতাম",
   "cornersTrayHint": "স্ট্যাটাস পিলের পাশে বিজ্ঞপ্তি এলাকার আইকন দেখায়।",
   "cornersMusic": "কন্ট্রোল সেন্টারে গান",

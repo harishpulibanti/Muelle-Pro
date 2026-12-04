@@ -217,6 +217,8 @@
   "corners": "कोने",
   "cornersCalendar": "कैलेंडर पिल",
   "cornersCalendarHint": "नीचे बाईं ओर समय, तारीख, कैलेंडर और सूचनाएँ।",
+  "cornersSearch": "खोज बटन",
+  "cornersSearchHint": "घड़ी वाली पिल की शुरुआत में, Windows खोज खोलता है।",
   "cornersTray": "ट्रे बटन",
   "cornersTrayHint": "स्टेटस पिल के पास सूचना-क्षेत्र के आइकन दिखाता है।",
   "cornersMusic": "कंट्रोल सेंटर में संगीत",

@@ -128,6 +128,9 @@ pub struct Config {
     /// Muelle Pro: the round button that shows the notification-area icons,
     /// left of the status pill. On by default.
     pub corner_tray: bool,
+    /// Muelle Pro: a search button at the start of the bottom-left pill,
+    /// which opens Windows Search. On by default.
+    pub corner_search: bool,
     /// Muelle Pro: Ctrl+Alt+C opens the control center and Ctrl+Alt+D the
     /// calendar. On by default.
     pub corner_shortcuts: bool,
@@ -582,6 +585,7 @@ impl Default for Config {
             menu_bar_all_displays: true,
             corner_calendar: true,
             corner_tray: true,
+            corner_search: true,
             corner_shortcuts: true,
             corner_panel_size: CornerPanelSize::Large,
             dock_label_text_only: false,
